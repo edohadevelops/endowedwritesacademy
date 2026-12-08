@@ -1,0 +1,194 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { resetPractice, aread, aupdate } from '@/features/academy/store';
+import { session, enrol, learn, desk, chat, media, catalog, can } from '@/features/academy/api';
+import { PRACTICE_ACCOUNTS } from '@/features/academy/seed';
+import {
+  lagosInstant, weekReleaseAt, lessonAccess, accessState, cohortClosesAt, addDays, currentWeekIndex, certificateEligibility, isLessonComplete,
+} from '@/features/academy/rules';
+import type { Cohort, Enrolment, Lesson, Week } from '@/features/academy/types';
+
+const cohort = (start: string, end: string): Cohort => ({ id: 'c1', programmeId: 'p', name: 'C', startDate: start, endDate: end, enrolOpen: true, capacity: 2, priceNGN: 25000, priceUSD: null, status: 'active', releaseHour: 8, createdAt: '' });
+const week = (index: number, extra: Partial<Week> = {}): Week => ({ id: `w${index}`, cohortId: 'c1', index, title: '', summary: '', courseCode: '', releaseOverride: null, hidden: false, workDue: '', ...extra });
+const lesson = (extra: Partial<Lesson> = {}): Lesson => ({ id: 'l1', cohortId: 'c1', weekId: 'w1', order: 1, title: 'L', summary: '', objectives: [], videoMediaId: null, audioMediaId: null, videoUrl: null, audioUrl: null, durationSec: 100, materialsHtml: '', caseScenarioHtml: '', links: [], resources: [], transcript: '', status: 'published', hidden: false, updatedAt: '', ...extra });
+const active: Enrolment = { id: 'e', cohortId: 'c1', studentId: 's', status: 'active', source: 'payment', paymentId: null, note: '', enrolledBy: null, createdAt: '', revokedAt: null };
+
+describe('release and access rules', () => {
+  const c = cohort('2027-02-01', '2027-04-25');
+  it('uses Lagos time (UTC+1) for release', () => {
+    expect(lagosInstant('2027-02-01', 8).toISOString()).toBe('2027-02-01T07:00:00.000Z');
+    expect(weekReleaseAt(c, week(3)).toISOString()).toBe('2027-02-15T07:00:00.000Z');
+    expect(weekReleaseAt(c, week(3, { releaseOverride: '2027-02-10T10:00:00.000Z' })).toISOString()).toBe('2027-02-10T10:00:00.000Z');
+  });
+  it('keeps future weeks locked and never reveals them by date tricks on the client', () => {
+    const now = new Date('2027-02-09T12:00:00Z'); // week 2
+    expect(currentWeekIndex(c, now)).toBe(2);
+    expect(lessonAccess({ enrolment: active, cohort: c, week: week(1), lesson: lesson(), now }).open).toBe(true);
+    const w3 = lessonAccess({ enrolment: active, cohort: c, week: week(3), lesson: lesson({ weekId: 'w3' }), now });
+    expect(w3).toMatchObject({ open: false, reason: 'not_released' });
+  });
+  it('closes everything after the last day, and for revoked or unpaid students', () => {
+    expect(cohortClosesAt(c).toISOString()).toBe('2027-04-25T22:59:59.000Z');
+    const after = new Date('2027-04-26T00:00:00Z');
+    expect(lessonAccess({ enrolment: active, cohort: c, week: week(1), lesson: lesson(), now: after }).reason).toBe('expired');
+    const mid = new Date('2027-03-01T12:00:00Z');
+    expect(lessonAccess({ enrolment: { ...active, status: 'revoked' }, cohort: c, week: week(1), lesson: lesson(), now: mid }).reason).toBe('revoked');
+    expect(lessonAccess({ enrolment: { ...active, status: 'pending_payment' }, cohort: c, week: week(1), lesson: lesson(), now: mid }).reason).toBe('pending');
+    expect(lessonAccess({ enrolment: null, cohort: c, week: week(1), lesson: lesson(), now: mid }).reason).toBe('none');
+    expect(accessState(active, c, new Date('2027-01-20T00:00:00Z'))).toBe('upcoming');
+  });
+  it('hides hidden and draft lessons from students but not from staff', () => {
+    const now = new Date('2027-03-01T12:00:00Z');
+    expect(lessonAccess({ enrolment: active, cohort: c, week: week(1), lesson: lesson({ hidden: true }), now }).reason).toBe('hidden');
+    expect(lessonAccess({ enrolment: active, cohort: c, week: week(1, { hidden: true }), lesson: lesson(), now }).reason).toBe('hidden');
+    expect(lessonAccess({ enrolment: active, cohort: c, week: week(1), lesson: lesson({ status: 'draft' }), now }).reason).toBe('hidden');
+    expect(lessonAccess({ enrolment: null, cohort: c, week: week(9), lesson: lesson({ status: 'draft' }), now, staff: true }).open).toBe(true);
+  });
+  it('counts a lesson complete only when marked or mostly watched', () => {
+    const base = { id: 'p', studentId: 's', lessonId: 'l1', positionSec: 100, watchedSec: 10, completedAt: null, lastOpenedAt: '' };
+    expect(isLessonComplete(base, { durationSec: 100 })).toBe(false); // seeking to the end isn't watching
+    expect(isLessonComplete({ ...base, watchedSec: 95 }, { durationSec: 100 })).toBe(true);
+    expect(isLessonComplete({ ...base, completedAt: 'x' }, { durationSec: 100 })).toBe(true);
+  });
+  it('lists what is missing before a certificate', () => {
+    const e = certificateEligibility({ lessons: [lesson()], progress: [], assignments: [{ id: 'a', cohortId: 'c1', weekId: null, title: 'Project', instructionsHtml: '', dueAt: '', acceptFile: true, acceptLink: true, acceptText: true, shareWithClass: false, allowResubmit: true, requiredForCertificate: true, createdAt: '' }], submissions: [] });
+    expect(e.eligible).toBe(false);
+    expect(e.missing.join(' ')).toMatch(/1 lesson.*Project/);
+  });
+  it('adds calendar days without timezone drift', () => {
+    expect(addDays('2027-02-27', 2)).toBe('2027-03-01');
+  });
+});
+
+describe('academy (practice mode)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await resetPractice();
+  });
+
+  it('seeds the syllabus: four courses, twelve weeks and ₦25,000 cohorts', async () => {
+    const prog = await catalog.programme();
+    expect(prog.courses.map((c) => c.code)).toEqual(['SMM 101', 'CCC 102', 'PBM 104', 'GPS 105']);
+    const offers = await catalog.openCohorts();
+    expect(offers[0].cohort.priceNGN).toBe(25000);
+    expect((await catalog.curriculum()).length).toBe(12);
+  });
+
+  it('signs the practice student in and shows their course with future weeks locked', async () => {
+    await session.practiceAs('student');
+    const course = await learn.course();
+    const lessons = course.flatMap((w) => w.lessons);
+    expect(lessons.filter((l) => l.week.index <= 4).every((l) => l.open)).toBe(true);
+    expect(lessons.filter((l) => l.week.index >= 6).every((l) => !l.open && l.reason === 'not_released')).toBe(true);
+    const locked = await learn.lesson(lessons.find((l) => l.week.index === 8)!.lesson.id);
+    expect(locked.locked).toBe(true);
+    expect(locked).not.toHaveProperty('lesson'); // no lesson body or media for locked content
+  });
+
+  it('rejects wrong passwords and duplicate accounts', async () => {
+    await expect(session.signIn(PRACTICE_ACCOUNTS.student.email, 'nope-nope-1234')).rejects.toThrow(/don’t match/);
+    await expect(session.register({ name: 'Tolu', email: PRACTICE_ACCOUNTS.student.email, password: 'Another-pass-2026' })).rejects.toThrow(/already exists/);
+    await expect(session.register({ name: 'A', email: 'bad', password: 'short' })).rejects.toMatchObject({ fields: { name: expect.any(String), email: expect.any(String), password: expect.any(String) } });
+  });
+
+  it('enrols a new student only after a verified payment, without duplicates', async () => {
+    await session.register({ name: 'New Student', email: 'new@student.test', password: 'Learning-2026-ok' });
+    const [offer] = await catalog.openCohorts();
+    const p1 = await enrol.start(offer.cohort.id);
+    const p2 = await enrol.start(offer.cohort.id);
+    expect(p2.id).toBe(p1.id); // going back and forth reuses the pending payment
+    let mine = await enrol.mine();
+    expect(mine[0].enrolment.status).toBe('pending_payment');
+    await enrol.practiceComplete(p1.id, 'failed');
+    expect((await enrol.mine())[0].enrolment.status).toBe('pending_payment');
+    const p3 = await enrol.start(offer.cohort.id);
+    await enrol.practiceComplete(p3.id, 'success');
+    await enrol.practiceComplete(p3.id, 'success'); // duplicate confirmation is harmless
+    mine = await enrol.mine();
+    expect(mine).toHaveLength(1);
+    expect(mine[0].enrolment.status).toBe('active');
+    await expect(enrol.start(offer.cohort.id)).rejects.toThrow(/already enrolled/);
+    // The next cohort hasn't started, so lessons stay closed until it does.
+    const course = await learn.course();
+    expect(course.flatMap((w) => w.lessons).every((l) => !l.open && l.reason === 'upcoming')).toBe(true);
+  });
+
+  it('keeps students out of the desk and other students’ private messages', async () => {
+    await session.practiceAs('student');
+    await expect(desk.overview()).rejects.toThrow(/permission/);
+    await expect(desk.enrolManually({ name: 'X', email: 'x@y.z', cohortId: 'cohort-current', note: 'cash' })).rejects.toThrow(/permission/);
+    const people = await aread('people');
+    const other = people.find((p) => p.email === 'chidinma@sample.academy')!;
+    await expect(chat.messages(`dm:cohort-current:${other.id}`)).rejects.toThrow(/can’t open/);
+    const me = people.find((p) => p.email === PRACTICE_ACCOUNTS.student.email)!;
+    await chat.send(`dm:cohort-current:${me.id}`, 'Hello Esther');
+    expect((await chat.messages(`dm:cohort-current:${me.id}`)).at(-1)?.message.body).toBe('Hello Esther');
+  });
+
+  it('lets students hand in work and see feedback, and hides staff notes', async () => {
+    await session.practiceAs('student');
+    const list = await learn.assignments();
+    const todo = list.find((a) => a.state === 'todo' || a.state === 'overdue')!;
+    await expect(learn.submit(todo.assignment.id, {})).rejects.toThrow(/Add a file/);
+    await expect(learn.submit(todo.assignment.id, { link: 'not a link' })).rejects.toThrow(/https/);
+    const sub = await learn.submit(todo.assignment.id, { link: 'https://docs.google.com/document/d/x' });
+    await session.practiceAs('owner');
+    await desk.giveFeedback(sub.id, { html: '<p>Great work</p>', status: 'complete', staffNote: 'Private: strong student' });
+    await session.practiceAs('student');
+    const detail = await learn.assignment(todo.assignment.id);
+    expect(detail.state).toBe('complete');
+    expect(detail.history[0].feedback?.html).toContain('Great work');
+    expect(detail.history[0].staffNote).toBe('');
+    await expect(learn.submit(todo.assignment.id, { link: 'https://x.test/again' })).rejects.toThrow(/already marked complete/);
+  });
+
+  it('stops expired and revoked students from opening lessons or posting', async () => {
+    await session.practiceAs('owner');
+    const rows = await desk.students('cohort-current');
+    const tolu = rows.find((r) => r.person.email === PRACTICE_ACCOUNTS.student.email)!;
+    await expect(desk.setAccess(tolu.enrolment!.id, false, '')).rejects.toThrow(/reason/);
+    await desk.setAccess(tolu.enrolment!.id, false, 'Testing');
+    await session.practiceAs('student');
+    const lessonId = 'cohort-current-w1-l1';
+    expect((await learn.lesson(lessonId)).locked).toBe(true);
+    await expect(learn.postThread({ title: 'Question here', body: 'Hi' })).rejects.toThrow();
+    // Restore, then end the cohort.
+    await session.practiceAs('owner');
+    await desk.setAccess(tolu.enrolment!.id, true, 'Back in');
+    await aupdate('cohorts', (l) => ({ next: l.map((c) => (c.id === 'cohort-current' ? { ...c, endDate: addDays(c.startDate, 1) } : c)), result: undefined }));
+    await session.practiceAs('student');
+    const res = await learn.lesson(lessonId);
+    expect(res.locked && res.reason).toBe('expired');
+  });
+
+  it('enforces assistant permissions from Esther’s settings', async () => {
+    await session.practiceAs('assistant');
+    const me = await desk.me();
+    expect(me?.perms.review).toBe(true);
+    expect(me?.perms.payments).toBe(false);
+    expect(me?.perms.team).toBe(false);
+    await expect(desk.payments()).rejects.toThrow(/permission/);
+    await expect(desk.saveSite({ heroTitle: 'x' })).rejects.toThrow(/permission/);
+    expect(can({ role: 'assistant' }, 'lessons', { assistantCan: { editLessons: true } } as never)).toBe(true);
+  });
+
+  it('records manual enrolment with a reason and lets the owner issue certificates only when eligible', async () => {
+    await session.practiceAs('owner');
+    await expect(desk.enrolManually({ name: 'Bank Payer', email: 'bank@payer.test', cohortId: 'cohort-current', note: '' })).rejects.toMatchObject({ fields: { note: expect.any(String) } });
+    await desk.enrolManually({ name: 'Bank Payer', email: 'bank@payer.test', cohortId: 'cohort-current', note: 'Bank transfer 3 Jan' });
+    const row = (await desk.students('cohort-current')).find((r) => r.person.email === 'bank@payer.test')!;
+    expect(row.enrolment).toMatchObject({ source: 'manual', status: 'active', note: 'Bank transfer 3 Jan' });
+    const certs = await desk.certificates('cohort-current');
+    const notReady = certs.find((c) => !c.eligibility.eligible)!;
+    await expect(desk.issueCertificate('cohort-current', notReady.student.id)).rejects.toThrow(/Not eligible/);
+    const cert = await desk.issueCertificate('cohort-current', notReady.student.id, true);
+    expect(await catalog.verifyCertificate(cert.code)).toMatchObject({ name: notReady.student.name });
+    expect(await catalog.verifyCertificate('EA-NOPE-0000')).toBeNull();
+  });
+
+  it('refuses unsafe uploads', async () => {
+    await session.practiceAs('student');
+    await expect(media.upload(new File(['x'], 'x.exe', { type: 'application/x-msdownload' }), 'submission')).rejects.toThrow(/PDF/);
+    await expect(media.upload(new File(['x'], 'v.mp4', { type: 'video/mp4' }), 'lesson')).rejects.toThrow(/staff/);
+  });
+});

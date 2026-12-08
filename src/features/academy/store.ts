@@ -1,0 +1,87 @@
+// Practice-mode storage for the academy: everything lives in this browser's
+// IndexedDB, seeded with clearly marked sample content. It exists so the whole
+// academy can be tried before the academy's own Supabase project is set up.
+import { createStore, get, set, del, clear } from 'idb-keyval';
+import { notify } from '@/lib/data/events';
+import type {
+  Person, Programme, Cohort, Week, Lesson, MediaItem, Workbook, Assignment, Submission, Enrolment, Payment, Progress,
+  Note, Thread, Reply, ChatMessage, ChatRead, Announcement, Notification, Prompt, Draft, Certificate, FocusSession,
+  SiteContent, AuditEvent,
+} from './types';
+
+const db = createStore('endowed-academy-practice', 'kv');
+
+export interface AcademyCollections {
+  people: Person[];
+  programmes: Programme[];
+  cohorts: Cohort[];
+  weeks: Week[];
+  lessons: Lesson[];
+  media: MediaItem[];
+  workbook: Workbook | null;
+  readingPositions: { id: string; studentId: string; chapterId: string; scroll: number; updatedAt: string }[];
+  assignments: Assignment[];
+  submissions: Submission[];
+  enrolments: Enrolment[];
+  payments: Payment[];
+  progress: Progress[];
+  notes: Note[];
+  threads: Thread[];
+  replies: Reply[];
+  chat: ChatMessage[];
+  chatReads: ChatRead[];
+  announcements: Announcement[];
+  notifications: Notification[];
+  prompts: Prompt[];
+  drafts: Draft[];
+  certificates: Certificate[];
+  focus: FocusSession[];
+  site: SiteContent | null;
+  audit: AuditEvent[];
+  meta: { seededAt: string; version: number } | null;
+}
+export type AKey = keyof AcademyCollections;
+
+const empty = (k: AKey): unknown => (k === 'workbook' || k === 'site' || k === 'meta' ? null : []);
+const cache = new Map<AKey, unknown>();
+const queues = new Map<AKey, Promise<unknown>>();
+
+export async function aread<K extends AKey>(key: K): Promise<AcademyCollections[K]> {
+  if (cache.has(key)) return cache.get(key) as AcademyCollections[K];
+  const value = ((await get(key, db)) as AcademyCollections[K] | undefined) ?? (empty(key) as AcademyCollections[K]);
+  cache.set(key, value);
+  return value;
+}
+
+export function aupdate<K extends AKey, R = void>(
+  key: K,
+  fn: (current: AcademyCollections[K]) => { next: AcademyCollections[K]; result: R } | Promise<{ next: AcademyCollections[K]; result: R }>,
+): Promise<R> {
+  const prev = queues.get(key) ?? Promise.resolve();
+  const run = prev.catch(() => undefined).then(async () => {
+    const current = await aread(key);
+    const { next, result } = await fn(structuredClone(current));
+    await set(key, next, db);
+    cache.set(key, next);
+    notify('academy');
+    return result;
+  });
+  queues.set(key, run);
+  return run;
+}
+
+export async function awrite<K extends AKey>(key: K, value: AcademyCollections[K]): Promise<void> {
+  await set(key, value, db);
+  cache.set(key, value);
+}
+
+export const putBlob = (id: string, blob: Blob) => set(`blob:${id}`, blob, db);
+export const getBlob = (id: string) => get<Blob>(`blob:${id}`, db);
+export const deleteBlob = (id: string) => del(`blob:${id}`, db);
+
+/** Wipes the practice academy so it re-seeds fresh sample content. */
+export async function resetPractice(): Promise<void> {
+  await clear(db);
+  cache.clear();
+  notify('academy');
+}
