@@ -31,15 +31,14 @@ export function PublicFooter() {
           </ul>
         </div>
 
-        <div>
+        {cats && cats.length > 0 && <div>
           <h2 className="font-sans text-sm font-semibold text-ivory">Topics</h2>
           <ul className="mt-4 space-y-2.5 text-sm">
             {(cats ?? []).slice(0, 6).map((c) => (
               <li key={c.id}><Link to={`/blog/category/${c.slug}`} className="hover:text-ivory">{c.name}</Link></li>
             ))}
-            {cats && cats.length === 0 && <li>Topics appear as articles are published.</li>}
           </ul>
-        </div>
+        </div>}
       </div>
       <div className="border-t border-white/5">
         <div className="container-site flex flex-col gap-3 py-6 text-xs sm:flex-row sm:items-center sm:justify-between">

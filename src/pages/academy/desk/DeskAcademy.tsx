@@ -38,7 +38,7 @@ function WorkbookEditor({ initial }: { initial: Workbook }) {
   const ro = !perms?.lessons;
   return (
     <>
-      <PageTitle eyebrow="Workbook" title={book.title} intro="Students read the workbook inside the academy. It can’t be downloaded unless you allow it." actions={!ro && <button className="btn btn-primary press" onClick={save} disabled={busy || !dirty}>{busy ? <Spinner /> : <Save className="h-4 w-4" />} {dirty ? 'Save changes' : 'Saved'}</button>} />
+      <PageTitle eyebrow="Workbook" title={book.title} intro="Students read the workbook inside the academy. It can’t be copied or downloaded unless you allow it." actions={!ro && <button className="btn btn-primary press" onClick={save} disabled={busy || !dirty}>{busy ? <Spinner /> : <Save className="h-4 w-4" />} {dirty ? 'Save changes' : 'Saved'}</button>} />
       <PageTour id="desk-workbook" />
       <fieldset disabled={ro} className="grid grid-cols-1 gap-6 lg:grid-cols-[17rem_minmax(0,1fr)]">
         <div className="space-y-4">
@@ -46,7 +46,7 @@ function WorkbookEditor({ initial }: { initial: Workbook }) {
             <Field label="Title" id="wb-title"><input id="wb-title" className="input" value={book.title} onChange={(e) => upd({ title: e.target.value })} /></Field>
             <Field label="Author" id="wb-author"><input id="wb-author" className="input" value={book.author} onChange={(e) => upd({ author: e.target.value })} /></Field>
             <Field label="Note for students" id="wb-note"><textarea id="wb-note" className="input min-h-16 text-sm" value={book.note} onChange={(e) => upd({ note: e.target.value })} /></Field>
-            <Toggle on={book.allowDownload} onChange={(v) => upd({ allowDownload: v })} label="Allow copying" />
+            <Toggle on={book.allowDownload} onChange={(v) => upd({ allowDownload: v })} label="Allow copying and downloading" />
           </Card>
           <Card className="p-2">
             <ol className="space-y-0.5">
@@ -92,7 +92,8 @@ function Certificates({ cohortId }: { cohortId: string }) {
             {rows.map(({ student, eligibility, certificate }) => (
               <Card as="li" key={student.id} className="flex flex-wrap items-center gap-4 p-4">
                 <Avatar name={student.name} />
-                <div className="min-w-0 flex-1"><p className="font-medium">{student.name}</p><p className="text-xs text-stone">{certificate && !certificate.revokedAt ? <>Issued {formatWhen(certificate.issuedAt, false)} · <Link className="text-accent-strong underline" to={`/verify/${certificate.code}`}>{certificate.code}</Link></> : eligibility.eligible ? 'Has met every requirement' : eligibility.missing.join(' · ')}</p></div>
+                <div className="min-w-0 flex-1 basis-[14rem]"><p className="font-medium">{student.name}</p><p className="text-xs text-stone">{certificate && !certificate.revokedAt ? <>Issued {formatWhen(certificate.issuedAt, false)} · <Link className="text-accent-strong underline" to={`/verify/${certificate.code}`}>{certificate.code}</Link></> : eligibility.eligible ? 'Has met every requirement' : `${eligibility.missing.length} requirement${eligibility.missing.length === 1 ? '' : 's'} still to finish`}</p>
+                  {!eligibility.eligible && !(certificate && !certificate.revokedAt) && <details className="mt-1 text-xs text-stone"><summary className="cursor-pointer text-accent-strong">See what’s left</summary><ul className="mt-1 list-disc space-y-0.5 pl-4">{eligibility.missing.map((m) => <li key={m}>{m}</li>)}</ul></details>}</div>
                 {certificate && !certificate.revokedAt ? <><Pill tone="success"><BadgeCheck className="h-3.5 w-3.5" /> Issued</Pill>{perms?.certificates && <button className="btn btn-ghost btn-sm text-danger" onClick={() => setRevoke(certificate.id)}>Revoke</button>}</>
                   : perms?.certificates && (eligibility.eligible ? <button className="btn btn-primary btn-sm press" onClick={() => issue(student.id)}><Award className="h-4 w-4" /> Issue</button> : <button className="btn btn-outline btn-sm" onClick={() => setOverride({ id: student.id, name: student.name, missing: eligibility.missing })}>Issue anyway</button>)}
               </Card>
@@ -114,10 +115,22 @@ export function DeskPayments() {
   const [note, setNote] = useState('');
   return (
     <>
-      <PageTitle eyebrow="Payments" title="Online payments" intro="In practice mode no real money moves. From week two, payments come from Paystack and are confirmed automatically." />
+      <PageTitle eyebrow="Payments" title="Online payments" intro="In practice mode no real money moves. When the academy goes live, payments come from Paystack and are confirmed automatically." />
       <Async state={list} empty={(l) => (l.length ? null : <Empty icon={CreditCard} title="No payments yet" />)}>
         {(rows) => (
-          <Card className="overflow-x-auto">
+          <>
+          <ul className="space-y-2 md:hidden">
+            {rows.map(({ payment: p, student, cohort }) => (
+              <Card as="li" key={p.id} className="p-4 text-sm">
+                <div className="flex items-start justify-between gap-3"><span className="font-medium">{student}</span><Pill tone={p.status === 'success' ? 'success' : p.status === 'pending' ? 'warn' : 'danger'}>{p.status === 'success' ? 'Paid' : p.status === 'pending' ? 'Not finished' : p.status}</Pill></div>
+                <p className="mt-1 font-serif text-xl tabular-nums">{money(p.amount, p.currency)}</p>
+                <p className="text-xs text-stone">{cohort} · {formatWhen(p.createdAt)}</p>
+                <p className="mt-1 break-all font-mono text-xs text-stone">{p.reference}</p>
+                {p.status !== 'success' && <button className="btn btn-outline btn-sm mt-2" onClick={() => setRecon(p.id)}>Mark as paid</button>}
+              </Card>
+            ))}
+          </ul>
+          <Card className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[40rem] text-left text-sm">
               <thead className="border-b border-line bg-ivory/60 text-xs uppercase tracking-wider text-stone"><tr><th className="px-4 py-3">Student</th><th className="px-4 py-3">Cohort</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">Reference</th><th className="px-4 py-3">Status</th><th className="px-4 py-3"><span className="sr-only">Actions</span></th></tr></thead>
               <tbody className="divide-y divide-line">
@@ -134,6 +147,7 @@ export function DeskPayments() {
               </tbody>
             </table>
           </Card>
+          </>
         )}
       </Async>
       <Modal open={!!recon} onClose={() => setRecon(null)} title="Mark as paid">
@@ -169,9 +183,9 @@ export function DeskTeam() {
           {(people) => (
             <ul className="space-y-2">
               {people.map((p) => (
-                <Card as="li" key={p.id} className={`flex flex-wrap items-center gap-4 p-4 ${p.disabled ? 'opacity-60' : ''}`}>
+                <Card as="li" key={p.id} className={`flex flex-wrap items-center gap-x-4 gap-y-3 p-4 ${p.disabled ? 'opacity-60' : ''}`}>
                   <Avatar name={p.name} role={p.role} />
-                  <div className="min-w-0 flex-1"><p className="font-medium">{p.name}{p.id === me?.id && <span className="text-stone"> (you)</span>}</p><p className="text-xs text-stone">{p.email} · {ROLE_INFO[p.role as StaffRole]}</p></div>
+                  <div className="min-w-0 flex-1 basis-[14rem]"><p className="font-medium">{p.name}{p.id === me?.id && <span className="text-stone"> (you)</span>}</p><p className="break-all text-xs text-stone">{p.email}</p><p className="text-xs text-stone">{ROLE_INFO[p.role as StaffRole]}</p></div>
                   {perms?.team && p.role !== 'owner' && p.id !== me?.id ? (
                     <div className="flex items-center gap-2">
                       <label className="sr-only" htmlFor={`role-${p.id}`}>Role for {p.name}</label>

@@ -62,7 +62,7 @@ function PracticePanel({ onDone }: { onDone: (p: PublicPerson) => void }) {
     <div className="mt-8 rounded-lg border border-copper/40 bg-copper/10 p-4" data-testid="practice-panel">
       <p className="text-sm font-semibold text-ink">Practice mode: try the academy as</p>
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-        {([['student', 'A student', GraduationCap], ['owner', 'Esther (owner)', LayoutDashboard], ['assistant', 'Assistant', KeyRound]] as const).map(([k, label, Icon]) => (
+        {([['student', 'A student', GraduationCap], ['owner', 'Esther', LayoutDashboard], ['assistant', 'Assistant', KeyRound]] as const).map(([k, label, Icon]) => (
           <button key={k} type="button" className="btn btn-outline press justify-start bg-paper" onClick={() => go(k)} disabled={!!busy}>
             {busy === k ? <Spinner /> : <Icon className="h-4 w-4 text-accent" />} {label}
           </button>
@@ -175,11 +175,11 @@ export function ForgotPassword() {
 const STEPS = ['Account', 'Review', 'Payment', 'Done'];
 function Steps({ at }: { at: number }) {
   return (
-    <ol className="mb-8 flex items-center gap-2 text-xs font-medium" aria-label="Enrolment steps">
+    <ol className="mb-8 flex flex-wrap items-center gap-2 text-xs font-medium" aria-label="Enrolment steps">
       {STEPS.map((s, i) => (
         <li key={s} className="flex items-center gap-2" aria-current={i === at ? 'step' : undefined}>
           <span className={`grid h-6 w-6 place-items-center rounded-full ${i < at ? 'bg-success text-white' : i === at ? 'bg-accent text-white' : 'bg-ink/10 text-stone'}`}>{i < at ? <Check className="h-3.5 w-3.5" /> : i + 1}</span>
-          <span className={i === at ? 'text-ink' : 'text-stone'}>{s}</span>
+          <span className={i === at ? 'text-ink' : 'hidden text-stone sm:inline'}>{s}</span>
           {i < STEPS.length - 1 && <span className="h-px w-5 bg-line" aria-hidden />}
         </li>
       ))}
@@ -212,7 +212,7 @@ export function EnrolPage() {
               <Steps at={!me ? 0 : 1} />
               <div className="grid grid-cols-1 gap-8 md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
                 <div className="motion-fade-up">
-                  <h1 className="font-serif text-4xl font-medium leading-tight">Join {cohort.name}</h1>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Enrolment</p><h1 className="mt-1 font-serif text-4xl font-medium leading-tight">{cohort.name}</h1>
                   {!me ? (
                     <div className="mt-6 rounded-lg border border-line bg-paper p-6">
                       <p className="font-medium">First, your account</p>

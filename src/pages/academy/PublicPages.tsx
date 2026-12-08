@@ -219,6 +219,7 @@ export function ProgrammePage() {
                 <span className="flex items-center gap-2"><Headphones className="h-4 w-4 text-copper" /> Audio versions to save data</span>
                 <span className="flex items-center gap-2"><Users className="h-4 w-4 text-copper" /> Class community</span>
               </div>
+              {offers.find((o) => !o.full) && <Link to={`/enrol/${offers.find((o) => !o.full)!.cohort.id}`} className="btn press mt-8 h-12 bg-copper px-6 text-obsidian hover:bg-copper/90">Join the next cohort <ArrowRight className="h-4 w-4" /></Link>}
             </div>
           </section>
           <div className="container-site grid grid-cols-1 gap-12 py-14 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -337,18 +338,30 @@ export function ContactPage() {
           <Eyebrow>Contact</Eyebrow>
           <h1 className="font-serif text-5xl font-medium">Talk to the academy</h1>
           <p className="mt-3 text-stone">{site.contactNote}</p>
-          <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="rounded-lg border border-line bg-paper p-5">
-              <Mail className="h-5 w-5 text-accent" aria-hidden />
-              <p className="mt-3 text-sm text-stone">Email</p>
-              {site.contactEmail ? <p className="font-medium break-all"><a className="underline underline-offset-2" href={`mailto:${site.contactEmail}`}>{site.contactEmail}</a></p> : <p className="font-medium text-stone">Added soon</p>}
+          {site.contactEmail || site.contactWhatsApp ? (
+            <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {site.contactEmail && (
+                <div className="rounded-lg border border-line bg-paper p-5">
+                  <Mail className="h-5 w-5 text-accent" aria-hidden />
+                  <p className="mt-3 text-sm text-stone">Email</p>
+                  <p className="font-medium break-all"><a className="underline underline-offset-2" href={`mailto:${site.contactEmail}`}>{site.contactEmail}</a></p>
+                </div>
+              )}
+              {site.contactWhatsApp && (
+                <div className="rounded-lg border border-line bg-paper p-5">
+                  <MessageCircle className="h-5 w-5 text-accent" aria-hidden />
+                  <p className="mt-3 text-sm text-stone">WhatsApp</p>
+                  <p className="font-medium"><a className="underline underline-offset-2" href={`https://wa.me/${site.contactWhatsApp.replace(/\D/g, '')}`} rel="noopener noreferrer">{site.contactWhatsApp}</a></p>
+                </div>
+              )}
             </div>
-            <div className="rounded-lg border border-line bg-paper p-5">
-              <MessageCircle className="h-5 w-5 text-accent" aria-hidden />
-              <p className="mt-3 text-sm text-stone">WhatsApp</p>
-              {site.contactWhatsApp ? <p className="font-medium"><a className="underline underline-offset-2" href={`https://wa.me/${site.contactWhatsApp.replace(/\D/g, '')}`} rel="noopener noreferrer">{site.contactWhatsApp}</a></p> : <p className="font-medium text-stone">Added soon</p>}
+          ) : (
+            <div className="mt-8 rounded-lg border border-line bg-paper p-6">
+              <p className="font-medium">Contact details are on their way.</p>
+              <p className="mt-1 text-sm text-stone">Most questions about dates, fees and how the classes work are answered on the FAQ page.</p>
+              <Link to="/faq" className="btn btn-outline mt-4">Read the FAQ</Link>
             </div>
-          </div>
+          )}
           <p className="mt-6 text-sm text-stone">Already a student? Use the class chat or message Esther from your dashboard.</p>
         </div>
       )}

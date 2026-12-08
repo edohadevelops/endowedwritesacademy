@@ -45,7 +45,7 @@ export function DeskOverview() {
               {d.totalWeeks > 0 && <ProgressBar className="mt-4 max-w-md [&_div]:bg-white/10" value={d.weekNow} max={d.totalWeeks} label="Cohort progress" />}
             </Card>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 motion-stagger" data-tour="desk-counters">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 motion-stagger" data-tour="desk-counters">
               <Counter to="/desk/review" icon={ClipboardCheck} n={d.toReviewCount} label="to review" tone={d.toReviewCount ? 'accent' : 'neutral'} />
               {perms?.moderate && <Counter to="/desk/community" icon={MessagesSquare} n={d.unansweredCount} label="unanswered questions" tone={d.unansweredCount ? 'accent' : 'neutral'} />}
               {perms?.message && <Counter to="/desk/messages" icon={MessageCircle} n={d.dmUnread} label="unread messages" tone={d.dmUnread ? 'accent' : 'neutral'} />}
@@ -76,7 +76,7 @@ export function DeskOverview() {
               {perms?.moderate && (
                 <Card className="p-5">
                   <SectionHeading action={<Link to="/desk/community" className="text-sm font-medium text-accent-strong">Community</Link>}>Questions without a staff reply</SectionHeading>
-                  {d.unanswered.length ? <ul className="divide-y divide-line">{d.unanswered.map((t) => <li key={t.id}><Link to={`/desk/community/${t.id}`} className="block truncate py-2.5 hover:text-accent-strong">{t.title}</Link></li>)}</ul> : <p className="text-sm text-stone">Nothing waiting.</p>}
+                  {d.unanswered.length ? <ul className="divide-y divide-line">{d.unanswered.map((t) => <li key={t.id}><Link to={`/desk/community/${t.id}`} className="block py-2.5 hover:text-accent-strong"><span className="block truncate font-medium">{t.title}</span><span className="text-xs text-stone">Asked {relative(t.createdAt)}</span></Link></li>)}</ul> : <p className="flex items-center gap-2 text-sm text-stone"><CheckCircle2 className="h-4 w-4 text-success" /> Every question has a reply.</p>}
                 </Card>
               )}
               <Card className="p-5">
@@ -94,7 +94,7 @@ export function DeskOverview() {
 
 function Counter({ to, icon: Icon, n, label, tone }: { to: string; icon: typeof Users; n: number; label: string; tone: 'accent' | 'warn' | 'neutral' }) {
   return (
-    <Link to={to} className={`lift flex items-center gap-4 rounded-lg border bg-paper p-4 ${tone === 'accent' ? 'border-accent/30' : tone === 'warn' ? 'border-warn/40' : 'border-line'}`}>
+    <Link to={to} className={`lift flex flex-col items-start gap-2 rounded-lg border bg-paper p-4 sm:flex-row sm:items-center sm:gap-4 ${tone === 'accent' ? 'border-accent/30' : tone === 'warn' ? 'border-warn/40' : 'border-line'}`}>
       <span className={`grid h-11 w-11 place-items-center rounded-full ${tone === 'accent' ? 'bg-accent/10 text-accent' : tone === 'warn' ? 'bg-warn/10 text-warn' : 'bg-ink/5 text-stone'}`}><Icon className="h-5 w-5" /></span>
       <span><span className="block font-serif text-3xl leading-none tabular-nums">{n}</span><span className="text-sm text-stone">{label}</span></span>
     </Link>
@@ -205,15 +205,15 @@ function Curriculum({ cohortId }: { cohortId: string }) {
               const isOpen = openWeek === w.id || (openWeek === null && wi === 0);
               return (
                 <Card as="li" key={w.id} className={`overflow-hidden ${w.hidden ? 'opacity-70' : ''}`}>
-                  <div className="flex items-center gap-2 p-4">
-                    <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => setOpenWeek(isOpen ? '' : w.id)} aria-expanded={isOpen}>
+                  <div className="flex flex-wrap items-center gap-2 p-4">
+                    <button className="flex min-w-0 flex-1 basis-[14rem] items-center gap-3 text-left" onClick={() => setOpenWeek(isOpen ? '' : w.id)} aria-expanded={isOpen}>
                       <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full font-serif text-lg ${released ? 'bg-accent text-white' : 'bg-ink/5 text-stone'}`}>{w.index}</span>
                       <span className="min-w-0"><span className="block truncate font-medium">{w.title}</span><span className="block text-xs text-stone">{w.courseCode} · {lessons.length} lesson{lessons.length === 1 ? '' : 's'} · {released ? 'open since' : 'opens'} {formatWhen(releaseAt)}{w.releaseOverride ? ' (custom date)' : ''}</span></span>
                       <ChevronDown className={`ml-auto h-5 w-5 shrink-0 text-stone transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                     </button>
                     {w.hidden && <Pill tone="warn">Hidden</Pill>}
                     {edit && (
-                      <div className="flex shrink-0 items-center">
+                      <div className="ml-auto flex shrink-0 items-center">
                         <IconBtn label="Move week up" onClick={() => run(() => desk.moveWeek(w.id, -1))} disabled={wi === 0}><ArrowUp className="h-4 w-4" /></IconBtn>
                         <IconBtn label="Move week down" onClick={() => run(() => desk.moveWeek(w.id, 1))} disabled={wi === d.weeks.length - 1}><ArrowDown className="h-4 w-4" /></IconBtn>
                         <IconBtn label="Edit week" onClick={() => setEditWeek(w)}><Pencil className="h-4 w-4" /></IconBtn>
@@ -226,12 +226,12 @@ function Curriculum({ cohortId }: { cohortId: string }) {
                       {lessons.length ? (
                         <ul className="space-y-2">
                           {lessons.map(({ lesson: l, watched }, li) => (
-                            <li key={l.id} className="flex items-center gap-3 rounded-md border border-line bg-paper p-3">
+                            <li key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-line bg-paper p-3">
                               {l.videoMediaId || l.videoUrl ? <Video className="h-4 w-4 shrink-0 text-accent" /> : <FileText className="h-4 w-4 shrink-0 text-stone" />}
-                              <Link to={`/desk/lessons/${l.id}`} className="min-w-0 flex-1"><span className="block truncate font-medium hover:text-accent-strong">{l.title}</span><span className="text-xs text-stone">{l.durationSec ? minutesLabel(l.durationSec) : 'No recording yet'} · {d.students ? `${watched} of ${d.students} finished` : 'no students yet'}</span></Link>
+                              <Link to={`/desk/lessons/${l.id}`} className="min-w-0 flex-1 basis-[11rem]"><span className="block truncate font-medium hover:text-accent-strong">{l.title}</span><span className="text-xs text-stone">{l.durationSec ? minutesLabel(l.durationSec) : 'No recording yet'} · {d.students ? `${watched} of ${d.students} finished` : 'no students yet'}</span></Link>
                               {l.status === 'draft' ? <Pill tone="warn">Draft</Pill> : l.hidden ? <Pill>Hidden</Pill> : <Pill tone="success">Published</Pill>}
-                              <div className="flex shrink-0 items-center">
-                                <Link to={`/desk/preview/${l.id}`} className="rounded p-1.5 text-stone hover:bg-ink/5 hover:text-ink" aria-label={`Preview ${l.title}`} data-tip="Preview as a student"><Eye className="h-4 w-4" /></Link>
+                              <div className="ml-auto flex shrink-0 items-center">
+                                <Link to={`/desk/preview/${l.id}`} className="rounded p-1.5 text-stone hover:bg-ink/5 hover:text-ink" aria-label={`Preview ${l.title}`} data-tip="Preview as a student"><span className="inline-flex items-center gap-1 text-xs font-medium"><Eye className="h-4 w-4" /> Preview</span></Link>
                                 {edit && <>
                                   <IconBtn label="Move lesson up" onClick={() => run(() => desk.moveLesson(l.id, -1))} disabled={li === 0}><ArrowUp className="h-4 w-4" /></IconBtn>
                                   <IconBtn label="Move lesson down" onClick={() => run(() => desk.moveLesson(l.id, 1))} disabled={li === lessons.length - 1}><ArrowDown className="h-4 w-4" /></IconBtn>
@@ -359,7 +359,7 @@ function LessonForm({ d }: { d: LessonData }) {
             <MediaSlot icon={Video} label="Video" info={d.lesson.videoMediaId === l.videoMediaId ? d.video : null} hasSample={!!l.videoUrl} changed={l.videoMediaId !== d.lesson.videoMediaId} busy={uploading === 'video'} accept="video/*" onFile={(f) => upload(f, 'video')} onClear={() => { set('videoMediaId', null); set('videoUrl', null); }} />
             <MediaSlot icon={Headphones} label="Audio (for data saving)" info={d.lesson.audioMediaId === l.audioMediaId ? d.audio : null} hasSample={!!l.audioUrl} changed={l.audioMediaId !== d.lesson.audioMediaId} busy={uploading === 'audio'} accept="audio/*" onFile={(f) => upload(f, 'audio')} onClear={() => { set('audioMediaId', null); set('audioUrl', null); }} />
             <Field label="Length in minutes" id="l-dur" hint="Filled in for you when you upload a video."><input id="l-dur" inputMode="numeric" className="input" value={Math.round(l.durationSec / 60) || ''} onChange={(e) => set('durationSec', (Number(e.target.value.replace(/\D/g, '')) || 0) * 60)} /></Field>
-            <p className="text-xs text-stone">Practice mode keeps uploads in this browser. From week two, recordings go to a private video host so they stream quickly and can’t be downloaded.</p>
+            <p className="text-xs text-stone">Practice mode keeps uploads in this browser. When the academy goes live, recordings go to a private video host so they stream quickly and can’t be downloaded.</p>
           </Card>
           <Card className="space-y-3 p-5">
             <p className="font-serif text-lg">Files for students</p>

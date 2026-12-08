@@ -61,7 +61,7 @@ function StudentLayout() {
       {isPractice && <PracticeBanner compact />}
       <div className="lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)]">
         <aside className="on-dark sticky top-0 hidden h-screen flex-col bg-obsidian text-mist lg:flex" aria-label="Learning menu">
-          <Link to="/learn" className="flex h-16 items-center gap-2.5 px-5"><LogoMark className="h-8 w-8" /><span className="font-serif text-lg leading-none text-ivory">Endowed<span className="block text-[0.65rem] font-sans tracking-[0.16em] text-mist">ACADEMY</span></span></Link>
+          <Link to="/learn" className="flex h-16 items-center gap-2.5 px-5"><LogoMark className="h-8 w-8" /><span className="leading-tight"><span className="block font-serif text-[1.05rem] text-ivory">The Endowed Academy</span><span className="block text-[0.7rem] uppercase tracking-[0.16em] text-copper">My learning</span></span></Link>
           <nav className="flex-1 overflow-y-auto px-3 py-3" data-tour="learn-nav">
             <ul className="space-y-0.5">
               {[...MAIN, ...MORE].map(({ to, label, icon: Icon, tip, ...r }) => (
@@ -83,7 +83,7 @@ function StudentLayout() {
         </aside>
         <div className="min-w-0 pb-20 lg:pb-0">
           <div className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-ivory/90 px-4 backdrop-blur md:px-8">
-            <Link to="/learn" className="flex items-center gap-2 lg:invisible"><LogoMark className="h-7 w-7" /><span className="font-serif text-base">Endowed Academy</span></Link>
+            <Link to="/learn" className="flex items-center gap-2 lg:invisible"><LogoMark className="h-7 w-7" /><span className="font-serif text-base">The Endowed Academy</span></Link>
             <div className="flex items-center gap-1">
               <Link to="/learn/notifications" className="relative grid h-10 w-10 place-items-center rounded-full text-ink hover:bg-ink/5" aria-label={`Notifications${unread.data ? `, ${unread.data} unread` : ''}`} data-tip="Notifications" data-tour="learn-bell">
                 <Bell className="h-5 w-5" />

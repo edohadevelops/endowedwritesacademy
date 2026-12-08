@@ -103,7 +103,7 @@ export function AssignmentDetail() {
                       {d.history.map((s) => (
                         <li key={s.id} className="rounded-md border border-line p-3 text-sm">
                           <div className="flex items-center justify-between gap-2"><span className="font-medium">Version {s.version}</span><Pill tone={STATE_LABEL[s.status === 'submitted' ? 'submitted' : s.status].tone}>{STATE_LABEL[s.status === 'submitted' ? 'submitted' : s.status].label}</Pill></div>
-                          <p className="mt-1 text-xs text-stone">Received {formatWhen(s.submittedAt)}</p>
+                          <p className="mt-1 text-xs text-stone">Received {formatWhen(s.submittedAt)}{s.submittedAt > d.assignment.dueAt ? ' · after the deadline' : ''}</p>
                           {s.link && <a href={s.link} target="_blank" rel="noopener noreferrer" className="mt-1 block truncate text-accent-strong underline">{s.link}</a>}
                           {s.fileMediaId && <FileLink mediaId={s.fileMediaId} name={s.fileName} />}
                           {s.text && <p className="mt-1 line-clamp-3 text-stone">{s.text}</p>}
@@ -493,11 +493,13 @@ export function WorkbookPage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
           <PageTour id="learn-workbook" />
           <nav aria-label="Chapters" className="lg:sticky lg:top-20 lg:self-start" data-tour="toc">
-            <p className="flex items-center gap-2 font-serif text-lg"><BookMarked className="h-5 w-5 text-accent" /> Contents</p>
+            <details className="group rounded-lg border border-line bg-paper p-3 lg:border-0 lg:bg-transparent lg:p-0" open={typeof window !== 'undefined' && window.innerWidth >= 1024}>
+            <summary className="flex cursor-pointer list-none items-center gap-2 font-serif text-lg lg:pointer-events-none"><BookMarked className="h-5 w-5 text-accent" /> Contents<span className="ml-auto text-sm font-sans text-stone lg:hidden">{current ? `${current.order}. ${current.title}` : ''}</span></summary>
             <ol className="mt-3 space-y-1">
               {w.book.chapters.map((c) => <li key={c.id}><button onClick={() => setChapterId(c.id)} aria-current={c.id === current?.id} className={`w-full rounded px-3 py-2 text-left text-sm ${c.id === current?.id ? 'bg-accent/10 font-medium text-accent-strong' : 'hover:bg-ink/5'}`}>{c.order}. {c.title}</button></li>)}
             </ol>
             <p className="mt-4 text-xs text-stone">{w.book.note}</p>
+            </details>
           </nav>
           <article className="min-w-0">
             <div className="mb-4 flex items-center justify-between gap-3">

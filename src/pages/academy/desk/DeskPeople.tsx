@@ -270,7 +270,7 @@ export function DeskReview() {
                   ))}
                 </ul>
               </nav>
-              {row ? <ReviewPane key={row.latest?.id ?? row.student.id} row={row} canReview={true} onPrev={idx > 0 ? () => go(idx - 1) : undefined} onNext={idx < rows.length - 1 ? () => go(idx + 1) : undefined} /> : <Empty title="No one has handed this in yet" />}
+              {row ? <ReviewPane key={row.latest?.id ?? row.student.id} row={row} dueAt={d.assignment.dueAt} onPrev={idx > 0 ? () => go(idx - 1) : undefined} onNext={idx < rows.length - 1 ? () => go(idx + 1) : undefined} /> : <Empty title="No one has handed this in yet" />}
             </div>
           </>
         )}
@@ -280,7 +280,7 @@ export function DeskReview() {
 }
 
 type Row = Awaited<ReturnType<typeof desk.review>>['rows'][number];
-function ReviewPane({ row, onPrev, onNext }: { row: Row; canReview: boolean; onPrev?: () => void; onNext?: () => void }) {
+function ReviewPane({ row, dueAt, onPrev, onNext }: { row: Row; dueAt: string; onPrev?: () => void; onNext?: () => void }) {
   const { perms } = useAcademySession();
   const toast = useToast();
   const s = row.latest;
@@ -298,7 +298,7 @@ function ReviewPane({ row, onPrev, onNext }: { row: Row; canReview: boolean; onP
       <Card className="p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="flex items-center gap-3"><Avatar name={row.student.name} /><span><span className="block font-medium">{row.student.name}</span><span className="text-xs text-stone">{s ? `Version ${s.version} of ${row.versions} · ${formatWhen(s.submittedAt)}` : 'Not handed in'}</span></span></p>
-          <div className="flex items-center gap-2">{s && <Pill tone={SUB_LABEL[s.status].tone}>{SUB_LABEL[s.status].label}</Pill>}<button className="btn btn-ghost btn-sm" onClick={onPrev} disabled={!onPrev} aria-label="Previous student"><ChevronLeft className="h-4 w-4" /></button><button className="btn btn-ghost btn-sm" onClick={onNext} disabled={!onNext} aria-label="Next student"><ChevronRight className="h-4 w-4" /></button></div>
+          <div className="flex items-center gap-2">{s && s.submittedAt > dueAt && <Pill tone="warn">Late</Pill>}{s && <Pill tone={SUB_LABEL[s.status].tone}>{SUB_LABEL[s.status].label}</Pill>}<button className="btn btn-ghost btn-sm" onClick={onPrev} disabled={!onPrev} aria-label="Previous student"><ChevronLeft className="h-4 w-4" /></button><button className="btn btn-ghost btn-sm" onClick={onNext} disabled={!onNext} aria-label="Next student"><ChevronRight className="h-4 w-4" /></button></div>
         </div>
         {s ? (
           <div className="mt-4 space-y-3">
@@ -465,9 +465,9 @@ function Inbox({ cohortId }: { cohortId: string }) {
       <Async state={list}>
         {() => (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-[17rem_minmax(0,1fr)]">
-            <nav aria-label="Conversations" className="max-h-[70vh] space-y-1 overflow-y-auto">
+            <nav aria-label="Conversations" className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:block md:max-h-[70vh] md:space-y-1 md:overflow-y-auto md:px-0">
               {items.map((c) => (
-                <button key={c.id} onClick={() => setParams({ c: c.id })} aria-current={active?.id === c.id} className={`press flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left ${active?.id === c.id ? 'border-accent bg-accent/[0.06]' : 'border-transparent hover:bg-ink/[0.04]'}`}>
+                <button key={c.id} onClick={() => setParams({ c: c.id })} aria-current={active?.id === c.id} className={`press flex w-56 shrink-0 items-center gap-3 rounded-lg border px-3 py-2.5 text-left md:w-full ${active?.id === c.id ? 'border-accent bg-accent/[0.06]' : 'border-line bg-paper md:border-transparent md:bg-transparent hover:bg-ink/[0.04]'}`}>
                   {c.kind === 'class' ? <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-obsidian text-copper"><Users className="h-4 w-4" /></span> : <Avatar name={c.label} />}
                   <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{c.label}</span><span className="block truncate text-xs text-stone">{c.last ? c.last.body : 'No messages yet'}</span></span>
                   {c.unread > 0 && <span className="rounded-full bg-copper px-1.5 text-[0.7rem] font-bold text-obsidian">{c.unread}</span>}

@@ -313,8 +313,8 @@ export function Toggle({ label, description, on, onChange, icon: Icon }: { label
     <div className="flex items-center gap-4 rounded-lg border border-line bg-paper p-4">
       {Icon && <Icon className="h-5 w-5 shrink-0 text-accent" aria-hidden />}
       <div className="min-w-0 flex-1"><label htmlFor={id} className="font-medium">{label}</label>{description && <p className="text-sm text-stone" id={`${id}-d`}>{description}</p>}</div>
-      <button id={id} role="switch" aria-checked={on} aria-describedby={description ? `${id}-d` : undefined} onClick={() => onChange(!on)} className={`relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200 ${on ? 'bg-accent' : 'bg-ink/20'}`}>
-        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ${on ? 'translate-x-6' : 'translate-x-1'}`} />
+      <button type="button" id={id} role="switch" aria-checked={on} aria-describedby={description ? `${id}-d` : undefined} onClick={() => onChange(!on)} className={`relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200 ${on ? 'bg-accent' : 'bg-ink/20'}`}>
+        <span aria-hidden className={`absolute left-0 top-1 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ${on ? 'translate-x-6' : 'translate-x-1'}`} />
       </button>
     </div>
   );

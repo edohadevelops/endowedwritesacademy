@@ -131,7 +131,7 @@ function fmt(opts: Intl.DateTimeFormatOptions, tz?: string): Intl.DateTimeFormat
 /** Dates are shown in the viewer's own time zone; the academy time is added when it differs. */
 export function formatWhen(d: Date | string, withTime = true): string {
   const date = typeof d === 'string' ? new Date(d) : d;
-  const local = fmt(withTime ? { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' } : { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(date);
+  const local = fmt(withTime ? { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true } : { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(date);
   return local;
 }
 export function formatDay(date: string): string {

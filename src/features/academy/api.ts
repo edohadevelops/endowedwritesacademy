@@ -823,7 +823,7 @@ export const desk = {
     const latestBy = new Map<string, Submission>();
     for (const s of subs) { const k = `${s.assignmentId}:${s.studentId}`; const prev = latestBy.get(k); if (!prev || s.version > prev.version) latestBy.set(k, s); }
     const toReview = [...latestBy.values()].filter((s) => s.status === 'submitted' && asg.some((a) => a.id === s.assignmentId)).sort((a, b) => a.submittedAt.localeCompare(b.submittedAt));
-    const unanswered = threads.filter((t) => t.cohortId === cohort.id && !t.hidden && !t.resolved && !replies.some((r) => r.threadId === t.id && isStaff(people.find((p) => p.id === r.authorId)?.role)));
+    const unanswered = threads.filter((t) => t.cohortId === cohort.id && !t.hidden && !t.resolved && !t.pinned && !isStaff(people.find((p) => p.id === t.authorId)?.role) && !replies.some((r) => r.threadId === t.id && isStaff(people.find((p) => p.id === r.authorId)?.role)));
     const dmUnread = chatList.filter((m) => m.channel.startsWith(`dm:${cohort.id}:`) && !m.hidden && !isStaff(people.find((p) => p.id === m.authorId)?.role) && m.createdAt > (reads.find((r) => r.personId === me.id && r.channel === m.channel)?.lastReadAt ?? '')).length;
     const students = await desk.students(cohort.id);
     const upcoming = weeks.filter((w) => w.cohortId === cohort.id).map((w) => ({ week: w, at: weekReleaseAt(cohort, w).toISOString() })).filter((x) => x.at > nowIso()).sort((a, b) => a.at.localeCompare(b.at)).slice(0, 2);

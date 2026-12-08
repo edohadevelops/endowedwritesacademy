@@ -162,7 +162,7 @@ export function Ring({ value, max, size = 88, label }: { value: number; max: num
 }
 
 export function Avatar({ name, size = 'h-9 w-9', role, onDark = false }: { name: string; size?: string; role?: string; onDark?: boolean }) {
-  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+  const initials = name.replace(/\(.*?\)/g, '').split(/\s+/).map((w) => w.replace(/[^\p{L}]/gu, '')).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
   const staff = role && role !== 'student';
   return <span aria-hidden className={`inline-grid shrink-0 place-items-center rounded-full font-semibold ${size} ${onDark ? 'bg-white/10 text-ivory' : staff ? 'bg-obsidian text-copper' : 'bg-accent/10 text-accent-strong'} text-xs`}>{initials}</span>;
 }
@@ -201,7 +201,7 @@ export function Spinner({ className = 'h-4 w-4' }: { className?: string }) {
 export function PracticeBanner({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-copper/90 px-4 text-center text-obsidian ${compact ? 'py-1 text-xs' : 'py-1.5 text-[0.8rem]'}`} role="note">
-      <span><strong>Practice mode.</strong> Sample content, saved in this browser only. No real payments or emails.</span>
+      <span><strong>Practice mode.</strong><span className="hidden sm:inline"> Sample content, saved in this browser only. No real payments or emails.</span></span>
       <Link to="/login" className="font-semibold underline underline-offset-2">Switch account</Link>
     </div>
   );
