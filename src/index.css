@@ -205,3 +205,74 @@ img, video { max-width: 100%; height: auto; }
 /* Page entrance — one quiet moment, not per-section. */
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .animate-rise { animation: rise 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+/* ------------------------------------------------------------------
+   Motion. Short, purposeful transitions (see docs/design/motion.md).
+   Everything is static under reduced motion, whether set by the
+   device or by the student's own setting (data-reduce-motion).
+------------------------------------------------------------------- */
+@keyframes ea-fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ea-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ea-scale-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes ea-slide-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes ea-slide-right { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes ea-pop { 0% { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes ea-draw { from { stroke-dashoffset: 48; } to { stroke-dashoffset: 0; } }
+@keyframes ea-confetti { 0% { transform: translateY(0) rotate(0); opacity: 1; } 100% { transform: translateY(70px) rotate(220deg); opacity: 0; } }
+@keyframes ea-shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+
+.motion-fade-up { animation: ea-fade-up 260ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.motion-fade { animation: ea-fade 200ms ease-out both; }
+.motion-scale-in { animation: ea-scale-in 200ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.motion-sheet { animation: ea-slide-up 260ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.motion-drawer { animation: ea-slide-right 240ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.motion-pop { animation: ea-pop 360ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.motion-check path { stroke-dasharray: 48; animation: ea-draw 350ms 80ms ease-out both; }
+.motion-stagger > * { animation: ea-fade-up 280ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.motion-stagger > *:nth-child(2) { animation-delay: 40ms; }
+.motion-stagger > *:nth-child(3) { animation-delay: 80ms; }
+.motion-stagger > *:nth-child(4) { animation-delay: 120ms; }
+.motion-stagger > *:nth-child(5) { animation-delay: 160ms; }
+.motion-stagger > *:nth-child(n+6) { animation-delay: 200ms; }
+.press { transition: transform 100ms ease-out, background-color 150ms, color 150ms, border-color 150ms; }
+.press:active:not(:disabled) { transform: scale(0.98); }
+.lift { transition: transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 180ms, border-color 180ms; }
+.lift:hover { transform: translateY(-2px); box-shadow: 0 1px 2px rgb(36 19 58 / 0.06), 0 12px 28px -16px rgb(36 19 58 / 0.35); }
+.confetti-piece { position: absolute; width: 7px; height: 11px; border-radius: 2px; animation: ea-confetti 900ms ease-out forwards; }
+
+:root[data-reduce-motion] *, :root[data-reduce-motion] *::before, :root[data-reduce-motion] *::after {
+  animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lift:hover { transform: none; }
+  .press:active:not(:disabled) { transform: none; }
+}
+:root[data-reduce-motion] .lift:hover, :root[data-reduce-motion] .press:active { transform: none; }
+/* View transitions between pages, where the browser supports them. */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) { animation: 120ms ease-out both ea-fade reverse; }
+  ::view-transition-new(root) { animation: 180ms ease-out both ea-fade; }
+}
+
+/* Lesson notes and workbook reading. */
+.prose-lesson { font-size: 1.02rem; line-height: 1.7; color: rgb(var(--ink)); }
+.prose-lesson > * + * { margin-top: 0.85em; }
+.prose-lesson h2 { font-family: var(--font-serif); font-size: 1.45rem; font-weight: 500; margin-top: 1.4em; }
+.prose-lesson blockquote { border-left: 3px solid rgb(var(--copper)); padding-left: 1em; color: rgb(var(--stone)); }
+.prose-lesson p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: rgb(var(--stone) / 0.7); float: left; height: 0; pointer-events: none; }
+.prose-lesson h3 { font-family: var(--font-serif); font-size: 1.25rem; font-weight: 500; margin-top: 1.4em; }
+.prose-lesson ul { list-style: disc; padding-left: 1.3em; }
+.prose-lesson ol { list-style: decimal; padding-left: 1.3em; }
+.prose-lesson li::marker { color: rgb(var(--accent)); }
+.prose-lesson a { color: rgb(var(--accent-strong)); text-decoration: underline; text-underline-offset: 3px; }
+.prose-lesson em { color: rgb(var(--stone)); }
+.prose-read { font-family: var(--font-read); font-size: 1.15rem; line-height: 1.8; }
+.prose-read > * + * { margin-top: 1em; }
+.prose-read h3 { font-size: 1.4rem; font-weight: 500; margin-top: 1.6em; }
+.no-copy { -webkit-user-select: none; user-select: none; }
+.scrollbar-none { scrollbar-width: none; }
+.scrollbar-none::-webkit-scrollbar { display: none; }
+@keyframes ea-spin { to { transform: rotate(360deg); } }
+.hero-orbit { animation: ea-spin 60s linear infinite; }
+.hero-thread { stroke-dasharray: 160; animation: ea-draw-long 1.4s 600ms ease-out both; }
+@keyframes ea-draw-long { from { stroke-dashoffset: 160; } to { stroke-dashoffset: 0; } }

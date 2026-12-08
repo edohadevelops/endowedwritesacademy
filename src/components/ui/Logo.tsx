@@ -14,7 +14,7 @@ export function LogoMark({ className = 'h-9 w-9' }: { className?: string }) {
   );
 }
 
-export function Logo({ tone = 'dark', to = '/blog' }: { tone?: 'dark' | 'light'; to?: string }) {
+export function Logo({ tone = 'dark', to = '/' }: { tone?: 'dark' | 'light'; to?: string }) {
   const { settings, logoUrl } = useSite();
   // A leading "The" is set in the highlight colour before the main word: "The Endowed / Academy".
   const words = settings.siteName.trim().split(/\s+/);

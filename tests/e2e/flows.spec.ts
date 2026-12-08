@@ -127,8 +127,8 @@ test('reader: browse, search, filter, open by URL, table of contents', async ({ 
   await seedArticles(page);
   await page.getByRole('button', { name: 'Sign out' }).first().click();
 
-  await page.goto('/');
-  await page.waitForURL('**/blog');
+  // The home page is now the academy; the blog lives at /blog.
+  await page.goto('/blog');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bring out what you have been given.');
   await expect(page.getByText('Featured in Study Tips')).toBeVisible();
 
@@ -166,7 +166,7 @@ test('reader: browse, search, filter, open by URL, table of contents', async ({ 
   await page.goto('/blog/does-not-exist');
   await expect(page.getByRole('heading', { name: 'This page isn’t here.' })).toBeVisible();
   await page.goto('/courses');
-  await expect(page.getByRole('heading', { level: 1, name: 'Courses' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Digital Media');
 });
 
 test('security: admin pages and drafts need a signed-in administrator', async ({ page }) => {

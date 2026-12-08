@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, Search, X } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
 import { useSite } from '@/context/SiteContext';
+import { useAcademySession } from '@/features/academy/ui';
+import { isStaff } from '@/features/academy/api';
 
 export function PublicHeader() {
   const { settings } = useSite();
+  const { me } = useAcademySession();
+  const account = me ? { to: isStaff(me.role) ? '/desk' : '/learn', label: isStaff(me.role) ? 'Teaching desk' : 'My learning' } : { to: '/login', label: 'Log in' };
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -52,6 +56,7 @@ export function PublicHeader() {
           </ul>
         </nav>
         <div className="flex items-center gap-1">
+          <Link to={account.to} className="mr-1 hidden rounded-md border border-copper/50 px-3.5 py-2 text-[0.88rem] font-medium text-ivory transition-colors hover:bg-copper hover:text-obsidian sm:inline-flex" data-testid="account-link">{account.label}</Link>
           <button
             className="inline-flex h-10 w-10 items-center justify-center rounded text-mist hover:bg-white/5 hover:text-ivory"
             onClick={() => setSearchOpen((v) => !v)}
@@ -105,6 +110,7 @@ export function PublicHeader() {
                 </NavLink>
               </li>
             ))}
+            <li><Link to={account.to} className="flex min-h-12 items-center font-serif text-xl text-copper">{account.label}</Link></li>
           </ul>
         </nav>
       )}

@@ -10,11 +10,11 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   heroTitle: 'Bring out what you have been given.',
   heroIntro:
     'Study guides, learning strategies and honest reflections from the Endowed Academy, written to help young learners grow their gifts and reach their full potential.',
-  // Academy pages are planned for later phases; they open a "coming soon" page for now.
   navLinks: [
     { label: 'About', url: '/about' },
     { label: 'Courses', url: '/courses' },
     { label: 'Blog', url: '/blog' },
+    { label: 'FAQ', url: '/faq' },
     { label: 'Contact', url: '/contact' },
   ],
   socialLinks: [],

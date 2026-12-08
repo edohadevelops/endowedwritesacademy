@@ -53,9 +53,15 @@ export async function aread<K extends AKey>(key: K): Promise<AcademyCollections[
   return value;
 }
 
+/**
+ * Queued read-modify-write for one collection. Screens refresh after every
+ * change, so bookkeeping that no screen shows (like "last opened") passes
+ * `silent` to avoid a reload, and reads must never trigger a broadcasting write.
+ */
 export function aupdate<K extends AKey, R = void>(
   key: K,
   fn: (current: AcademyCollections[K]) => { next: AcademyCollections[K]; result: R } | Promise<{ next: AcademyCollections[K]; result: R }>,
+  opts: { silent?: boolean } = {},
 ): Promise<R> {
   const prev = queues.get(key) ?? Promise.resolve();
   const run = prev.catch(() => undefined).then(async () => {
@@ -63,7 +69,7 @@ export function aupdate<K extends AKey, R = void>(
     const { next, result } = await fn(structuredClone(current));
     await set(key, next, db);
     cache.set(key, next);
-    notify('academy');
+    if (!opts.silent) notify('academy');
     return result;
   });
   queues.set(key, run);

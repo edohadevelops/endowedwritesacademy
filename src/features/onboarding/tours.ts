@@ -9,7 +9,9 @@ export interface TourStep {
 }
 
 export type TourId =
-  | 'dashboard' | 'posts' | 'editor' | 'comments' | 'media' | 'categories' | 'settings' | 'import' | 'preview';
+  | 'dashboard' | 'posts' | 'editor' | 'comments' | 'media' | 'categories' | 'settings' | 'import' | 'preview'
+  | 'learn-home' | 'learn-course' | 'learn-lesson' | 'learn-assignments' | 'learn-community' | 'learn-messages' | 'learn-writing' | 'learn-workbook'
+  | 'desk-overview' | 'desk-cohorts' | 'desk-curriculum' | 'desk-lesson' | 'desk-students' | 'desk-review' | 'desk-review-work' | 'desk-workbook' | 'desk-site';
 
 export const TOURS: Record<TourId, { title: string; steps: TourStep[] }> = {
   dashboard: {
@@ -102,6 +104,129 @@ export const TOURS: Record<TourId, { title: string; steps: TourStep[] }> = {
     title: 'Preview',
     steps: [
       { target: 'preview-banner', title: 'Only you can see this', body: 'This is exactly how the article will look to readers. Go back to editing when you’re ready.' },
+    ],
+  },
+
+  // ---------------------------------------------------------------- academy: students
+  'learn-home': {
+    title: 'Welcome to your learning home',
+    steps: [
+      { target: 'learn-nav', title: 'Everything is in this menu', body: 'Your course, assignments, the class community and messages to Esther. On a phone, the menu sits at the bottom of the screen.' },
+      { target: 'continue', title: 'Pick up where you stopped', body: 'This card always takes you to the next lesson, at the exact moment you left off.' },
+      { target: 'this-week', title: 'This week', body: 'A new week opens every seven days, in the morning Lagos time. Lessons for later weeks stay locked until then.' },
+      { target: 'due', title: 'Work due soon', body: 'Assignments with their deadlines. Tap one to hand in your work.' },
+      { target: 'progress', title: 'Your progress', body: 'How much of the course you’ve finished. Finish every lesson and assignment to earn your certificate.' },
+      { target: 'learn-bell', title: 'Notifications', body: 'Feedback, announcements and replies to your questions appear here.' },
+    ],
+  },
+  'learn-course': {
+    title: 'Your course',
+    steps: [
+      { target: 'weeks', title: 'Twelve weeks', body: 'Open a week to see its lessons. A lock means the week hasn’t opened yet; the date it opens is shown beside it.' },
+    ],
+  },
+  'learn-lesson': {
+    title: 'Watching a lesson',
+    steps: [
+      { target: 'studio-player', title: 'Watch or listen', body: 'Your place is saved as you go, so you can stop any time and continue later, even on another device.' },
+      { target: 'studio-tools', title: 'Save data', body: 'Switch to Audio to use far less data. Change the speed, or bookmark a moment to come back to.' },
+      { target: 'studio-tabs', title: 'Notes and materials', body: 'Lesson notes, the case scenario, links, the transcript, your private notes and questions from classmates.' },
+      { target: 'studio-focus', title: 'Focus mode', body: 'Hides everything else and starts a study timer.' },
+      { target: 'studio-complete', title: 'Mark it complete', body: 'Lessons also complete on their own when you reach the end.' },
+    ],
+  },
+  'learn-assignments': {
+    title: 'Assignments',
+    steps: [
+      { target: 'assign-filter', title: 'What’s left to do', body: '“To do” shows work you haven’t handed in, including anything Esther asked you to revise.' },
+      { target: 'assign-list', title: 'Open one to hand it in', body: 'Share a Google Docs link, upload a file, or type your answer. You get a receipt straight away.' },
+    ],
+  },
+  'learn-community': {
+    title: 'The class community',
+    steps: [
+      { target: 'ask', title: 'Ask anything', body: 'Questions about a lesson, an idea you want feedback on, or something that might help others.' },
+      { target: 'threads', title: 'Read and reply', body: 'Answers from Esther and the team are highlighted so they’re easy to spot.' },
+    ],
+  },
+  'learn-messages': {
+    title: 'Messages',
+    steps: [
+      { target: 'channels', title: 'Class chat or Esther', body: 'The class chat is for everyone in your cohort. “Message Esther” is private between you and the teaching team.' },
+      { target: 'chat', title: 'Write a message', body: 'Press Enter to send. Use Shift and Enter for a new line.' },
+    ],
+  },
+  'learn-writing': {
+    title: 'The Writing Lab',
+    steps: [
+      { target: 'prompt', title: 'A prompt every week', body: 'Pick one and start writing. Your drafts save as you type and stay private.' },
+    ],
+  },
+  'learn-workbook': {
+    title: 'The workbook',
+    steps: [
+      { target: 'toc', title: 'Chapters', body: 'Jump to any chapter. The workbook remembers where you stopped reading.' },
+    ],
+  },
+  // ---------------------------------------------------------------- academy: teaching desk
+  'desk-overview': {
+    title: 'Welcome to your teaching desk',
+    steps: [
+      { target: 'cohort-switch', title: 'Choose the class', body: 'Everything on the desk belongs to one cohort. Switch here to work on another.' },
+      { target: 'desk-counters', title: 'What needs you today', body: 'Work to review, unanswered questions, unread messages and students who may need a check-in. Click a number to go straight there.' },
+      { target: 'nav-curriculum', title: 'Build the course', body: 'Weeks, lessons, recordings, notes and links. Lessons open to students automatically each week.' },
+      { target: 'nav-review', title: 'Give feedback', body: 'Read what students handed in and reply. They get a notification straight away.' },
+      { target: 'nav-students', title: 'Your students', body: 'Progress for each person, and a button to add someone who paid you directly.' },
+      { target: 'nav-site', title: 'Your website', body: 'Change the words, photos and questions on the public pages yourself.' },
+    ],
+  },
+  'desk-cohorts': {
+    title: 'Cohorts',
+    steps: [
+      { target: 'new-cohort', title: 'Start a new class', body: 'Set the dates and price, then copy the lessons from a previous cohort so you don’t start from scratch.' },
+    ],
+  },
+  'desk-curriculum': {
+    title: 'Building the curriculum',
+    steps: [
+      { target: 'weeks', title: 'Weeks and lessons', body: 'Open a week to add or reorder lessons. The eye icon shows a lesson the way students see it. New lessons start as drafts.' },
+    ],
+  },
+  'desk-lesson': {
+    title: 'Editing a lesson',
+    steps: [
+      { target: 'lesson-media', title: 'Add the recording', body: 'Upload the video, and an audio version for students saving data.' },
+      { target: 'publish', title: 'Publish when ready', body: 'Students see a published lesson as soon as its week opens. Until then it stays out of sight.' },
+    ],
+  },
+  'desk-students': {
+    title: 'Students',
+    steps: [
+      { target: 'add-student', title: 'Add someone who paid you directly', body: 'For bank transfers and cash. Write how they paid so the record is clear.' },
+    ],
+  },
+  'desk-review': {
+    title: 'Assignments',
+    steps: [
+      { target: 'nav-review', title: 'Work to review', body: 'Open an assignment to see who handed it in and leave feedback, one student after another.' },
+    ],
+  },
+  'desk-review-work': {
+    title: 'Reviewing work',
+    steps: [
+      { target: 'feedback-box', title: 'Write feedback', body: '“Mark complete” sends it and moves to the next student. “Ask for a revision” lets them hand in a new version. The staff note is never shown to students.' },
+    ],
+  },
+  'desk-workbook': {
+    title: 'The workbook',
+    steps: [
+      { target: 'nav-curriculum', title: 'Chapters', body: 'Paste each chapter in. Students read it inside the academy and can’t download it unless you allow copying.' },
+    ],
+  },
+  'desk-site': {
+    title: 'Your public pages',
+    steps: [
+      { target: 'nav-site', title: 'Edit, then publish', body: 'Change any text or photo, then press Publish changes at the bottom. Visitors see it straight away.' },
     ],
   },
 };

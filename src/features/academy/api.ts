@@ -447,7 +447,7 @@ export const learn = {
       if (i >= 0) l[i] = { ...l[i], lastOpenedAt: nowIso() };
       else l.push({ id: `${me.id}:${lessonId}`, studentId: me.id, lessonId, positionSec: 0, watchedSec: 0, completedAt: null, lastOpenedAt: nowIso() });
       return { next: l, result: undefined };
-    });
+    }, { silent: true });
     return {
       locked: false as const, lesson, week, cohort, progress, note, threads, preview: staff,
       prev: idx > 0 ? ordered[idx - 1] : null, next: idx >= 0 && idx < ordered.length - 1 ? ordered[idx + 1] : null,
@@ -513,7 +513,7 @@ export const learn = {
       const rec = { id: me.id, studentId: me.id, chapterId, scroll, updatedAt: nowIso() };
       if (i >= 0) l[i] = rec; else l.push(rec);
       return { next: l, result: undefined };
-    });
+    }, { silent: true });
   },
 
   async assignments() {
@@ -667,8 +667,11 @@ export const chat = {
   async messages(channel: string) {
     const me = await requirePerson();
     if (!(await canUseChannel(me, channel))) throw new AppError('forbidden', 'You can’t open this conversation.');
-    const [list, people] = await Promise.all([aread('chat'), aread('people')]);
-    await aupdate('chatReads', (l) => {
+    const [list, people, reads] = await Promise.all([aread('chat'), aread('people'), aread('chatReads')]);
+    // Only record "read" when there is something new, so opening a chat never loops.
+    const lastRead = reads.find((r) => r.personId === me.id && r.channel === channel)?.lastReadAt ?? '';
+    const newest = list.filter((m) => m.channel === channel && !m.hidden).reduce((a, m) => (m.createdAt > a ? m.createdAt : a), '');
+    if (newest > lastRead || !lastRead) await aupdate('chatReads', (l) => {
       const i = l.findIndex((r) => r.personId === me.id && r.channel === channel);
       const rec = { id: `${me.id}:${channel}`, personId: me.id, channel, lastReadAt: nowIso() };
       if (i >= 0) l[i] = rec; else l.push(rec);

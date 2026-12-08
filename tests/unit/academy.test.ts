@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { resetPractice, aread, aupdate } from '@/features/academy/store';
 import { session, enrol, learn, desk, chat, media, catalog, can } from '@/features/academy/api';
 import { PRACTICE_ACCOUNTS } from '@/features/academy/seed';
+import { subscribe } from '@/lib/data/events';
 import {
   lagosInstant, weekReleaseAt, lessonAccess, accessState, cohortClosesAt, addDays, currentWeekIndex, certificateEligibility, isLessonComplete,
 } from '@/features/academy/rules';
@@ -190,5 +191,19 @@ describe('academy (practice mode)', () => {
     await session.practiceAs('student');
     await expect(media.upload(new File(['x'], 'x.exe', { type: 'application/x-msdownload' }), 'submission')).rejects.toThrow(/PDF/);
     await expect(media.upload(new File(['x'], 'v.mp4', { type: 'video/mp4' }), 'lesson')).rejects.toThrow(/staff/);
+  });
+
+  it('opening a lesson or a chat never triggers a reload loop', async () => {
+    await session.practiceAs('student');
+    const ctx = await learn.context();
+    const ch = (await learn.channels())[0].id;
+    await chat.messages(ch); // first open may record "read" once
+    let changes = 0;
+    const off = subscribe((k) => { if (k === 'academy') changes++; });
+    const open = (await learn.course()).flatMap((w) => w.lessons).find((l) => l.open)!;
+    for (let i = 0; i < 3; i++) { await learn.lesson(open.lesson.id); await chat.messages(ch); }
+    off();
+    expect(ctx).not.toBeNull();
+    expect(changes).toBe(0);
   });
 });
