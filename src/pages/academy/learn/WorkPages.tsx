@@ -7,6 +7,7 @@ import {
 import { learn, chat, writing, media } from '@/features/academy/api';
 import { useAcademy, useAcademySession, Async, PageTitle, Card, Empty, Pill, Field, Spinner, When, Avatar, LockedNotice, SectionHeading } from '@/features/academy/ui';
 import { formatWhen, relative, wordCount } from '@/features/academy/rules';
+import { onStatus, type RealtimeStatus } from '@/features/academy/realtime';
 import { sanitizeLessonHtml, textToHtml, htmlToText } from '@/features/academy/html';
 import { AppError, userMessage } from '@/lib/data/errors';
 import { formatBytes } from '@/lib/utils/format';
@@ -330,6 +331,16 @@ export function MessagesPage({ deskChannels }: { deskChannels?: { id: string; la
   );
 }
 
+function LiveDot() {
+  const [s, setS] = useState<RealtimeStatus>('offline');
+  useEffect(() => onStatus(setS), []);
+  return (
+    <span className="inline-flex items-center gap-1.5" role="status" data-testid="live-status" data-tip={s === 'live' ? 'New messages appear as they’re sent' : 'You’re offline. Messages will appear when you reconnect.'}>
+      <span className={`h-2 w-2 rounded-full ${s === 'live' ? 'bg-success' : 'bg-stone/50'}`} aria-hidden />{s === 'live' ? 'Live' : 'Offline'}
+    </span>
+  );
+}
+
 export function ChatThread({ channel, title, privateNote }: { channel: string; title: string; privateNote: boolean }) {
   const msgs = useAcademy(() => chat.messages(channel), [channel]);
   const { perms } = useAcademySession();
@@ -346,7 +357,7 @@ export function ChatThread({ channel, title, privateNote }: { channel: string; t
   };
   return (
     <Card className="flex h-[70vh] min-h-[26rem] flex-col overflow-hidden" data-tour="chat">
-      <div className="flex items-center justify-between border-b border-line px-4 py-3"><p className="font-medium">{title}</p>{privateNote && <span className="text-xs text-stone">Private</span>}</div>
+      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3"><p className="min-w-0 truncate font-medium">{title}</p><span className="flex shrink-0 items-center gap-3 text-xs text-stone">{privateNote && <span>Private</span>}<LiveDot /></span></div>
       <div className="flex-1 space-y-3 overflow-y-auto bg-ivory/60 p-4" aria-live="polite">
         <Async state={msgs} empty={(l) => (l.length ? null : <p className="pt-10 text-center text-sm text-stone">No messages yet. Say hello.</p>)}>
           {(items) => (

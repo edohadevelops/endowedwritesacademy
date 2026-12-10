@@ -2,6 +2,7 @@
 // IndexedDB, seeded with clearly marked sample content. It exists so the whole
 // academy can be tried before the academy's own Supabase project is set up.
 import { createStore, get, set, del, clear } from 'idb-keyval';
+import { publish, onRemoteChange } from './realtime';
 import { notify } from '@/lib/data/events';
 import type {
   Person, Programme, Cohort, Week, Lesson, MediaItem, Workbook, Assignment, Submission, Enrolment, Payment, Progress,
@@ -44,13 +45,30 @@ export type AKey = keyof AcademyCollections;
 
 const empty = (k: AKey): unknown => (k === 'workbook' || k === 'site' || k === 'meta' ? null : []);
 const cache = new Map<AKey, unknown>();
+
+// When another tab (or, in live mode, another person) changes something,
+// forget our copy so the next read is fresh, then let screens refresh.
+onRemoteChange((e) => {
+  if (e.collection === '*') { cache.forEach((_, k) => bump(k)); cache.clear(); } else { bump(e.collection as AKey); cache.delete(e.collection as AKey); }
+  notify('academy');
+});
 const queues = new Map<AKey, Promise<unknown>>();
+
+// Bumped whenever a collection is written or invalidated, so a slow read that
+// started earlier can never put an older copy back into memory.
+const gen = new Map<AKey, number>();
+const bump = (key: AKey) => gen.set(key, (gen.get(key) ?? 0) + 1);
+
+async function load<K extends AKey>(key: K): Promise<AcademyCollections[K]> {
+  return ((await get(key, db)) as AcademyCollections[K] | undefined) ?? (empty(key) as AcademyCollections[K]);
+}
 
 export async function aread<K extends AKey>(key: K): Promise<AcademyCollections[K]> {
   if (cache.has(key)) return cache.get(key) as AcademyCollections[K];
-  const value = ((await get(key, db)) as AcademyCollections[K] | undefined) ?? (empty(key) as AcademyCollections[K]);
-  cache.set(key, value);
-  return value;
+  const started = gen.get(key) ?? 0;
+  const value = await load(key);
+  if ((gen.get(key) ?? 0) === started && !cache.has(key)) cache.set(key, value);
+  return (cache.get(key) as AcademyCollections[K] | undefined) ?? value;
 }
 
 /**
@@ -65,11 +83,14 @@ export function aupdate<K extends AKey, R = void>(
 ): Promise<R> {
   const prev = queues.get(key) ?? Promise.resolve();
   const run = prev.catch(() => undefined).then(async () => {
-    const current = await aread(key);
+    // Read from storage, not memory: another tab may have written a moment ago.
+    const current = await load(key);
     const { next, result } = await fn(structuredClone(current));
     await set(key, next, db);
+    bump(key);
     cache.set(key, next);
-    if (!opts.silent) notify('academy');
+    // Silent bookkeeping is never broadcast, or two open tabs would ping-pong reloads.
+    if (!opts.silent) { notify('academy'); publish(key); }
     return result;
   });
   queues.set(key, run);
@@ -78,6 +99,7 @@ export function aupdate<K extends AKey, R = void>(
 
 export async function awrite<K extends AKey>(key: K, value: AcademyCollections[K]): Promise<void> {
   await set(key, value, db);
+  bump(key);
   cache.set(key, value);
 }
 
@@ -90,4 +112,5 @@ export async function resetPractice(): Promise<void> {
   await clear(db);
   cache.clear();
   notify('academy');
+  publish('*');
 }

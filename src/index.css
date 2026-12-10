@@ -276,3 +276,11 @@ img, video { max-width: 100%; height: auto; }
 .hero-orbit { animation: ea-spin 60s linear infinite; }
 .hero-thread { stroke-dasharray: 160; animation: ea-draw-long 1.4s 600ms ease-out both; }
 @keyframes ea-draw-long { from { stroke-dashoffset: 160; } to { stroke-dashoffset: 0; } }
+
+/* Thin scrollbar that blends into the dark sidebars (only shows when the window is short). */
+.scrollbar-dark { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.18) transparent; }
+.scrollbar-dark::-webkit-scrollbar { width: 6px; }
+.scrollbar-dark::-webkit-scrollbar-track { background: transparent; }
+.scrollbar-dark::-webkit-scrollbar-thumb { background: rgb(255 255 255 / 0.18); border-radius: 999px; }
+.scrollbar-dark::-webkit-scrollbar-thumb:hover { background: rgb(255 255 255 / 0.3); }
+.scrollbar-dark::-webkit-scrollbar-button { display: none; height: 0; }

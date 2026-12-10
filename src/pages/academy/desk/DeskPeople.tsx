@@ -201,7 +201,7 @@ function AssignmentForm({ cohortId, a, onClose }: { cohortId: string; a: Assignm
   const toast = useToast();
   const weeks = useAcademy(() => desk.curriculum(cohortId).then((c) => c.weeks.map((w) => w.week)), [cohortId]);
   const toLocal = (iso: string) => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
-  const [f, setF] = useState({ title: a?.title ?? '', weekId: a?.weekId ?? '', instructionsHtml: a?.instructionsHtml ?? '', dueAt: a ? toLocal(a.dueAt) : '', acceptFile: a?.acceptFile ?? true, acceptLink: a?.acceptLink ?? true, acceptText: a?.acceptText ?? false, shareWithClass: a?.shareWithClass ?? false, allowResubmit: a?.allowResubmit ?? true, requiredForCertificate: a?.requiredForCertificate ?? true });
+  const [f, setF] = useState({ title: a?.title ?? '', weekId: a?.weekId ?? '', instructionsHtml: a?.instructionsHtml ?? '', dueAt: a ? toLocal(a.dueAt) : '', acceptFile: a?.acceptFile ?? true, acceptLink: a?.acceptLink ?? true, acceptText: a?.acceptText ?? true, shareWithClass: a?.shareWithClass ?? false, allowResubmit: a?.allowResubmit ?? true, requiredForCertificate: a?.requiredForCertificate ?? true });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);

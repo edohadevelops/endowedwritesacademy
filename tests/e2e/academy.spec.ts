@@ -13,10 +13,15 @@ async function fresh(page: Page, opts: { tours?: boolean } = {}) {
   await page.addInitScript(({ ids, tours }) => {
     if (!tours && !localStorage.getItem('endowed.onboarding.v1')) localStorage.setItem('endowed.onboarding.v1', JSON.stringify({ dismissed: Object.fromEntries(ids.map((i: string) => [i, 'test'])), tipsOn: true }));
   }, { ids: ACADEMY_TOURS, tours: !!opts.tours });
-  await page.goto('/blog');
+  // Wipe from a plain file on the same site, so the app isn't holding the database open
+  // (an open app postpones the wipe until later, mid-test).
+  await page.goto('/robots.txt');
   await page.evaluate(async () => {
     localStorage.clear();
-    for (const name of ['endowed-academy-practice', 'endowed-academy']) await new Promise<void>((res) => { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = () => res(); });
+    sessionStorage.clear();
+    for (const name of ['endowed-academy-practice', 'endowed-academy']) {
+      await new Promise<void>((res, rej) => { const r = indexedDB.deleteDatabase(name); r.onsuccess = () => res(); r.onerror = () => rej(r.error); });
+    }
   });
 }
 
@@ -140,7 +145,7 @@ test('practice student: lesson, notes, completion, assignment, community, chat, 
   await page.waitForURL(/\/learn\/community\/.+/);
   await page.getByLabel('Your reply').fill('Adding: most of my followers are in Lagos.');
   await page.getByRole('button', { name: 'Reply' }).click();
-  await expect(page.getByText('most of my followers are in Lagos')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Replies' }).getByText('most of my followers are in Lagos')).toBeVisible();
 
   // Messages: class chat and a private note to Esther.
   await page.goto('/learn/messages');
@@ -270,7 +275,9 @@ test('announcement reaches students; Esther replies to a private message', async
   await expect(page.getByText('Posted. Students have been notified.')).toBeVisible();
   await page.goto('/desk/messages');
   await page.getByRole('button', { name: /Tolu Adebayo/ }).click();
-  await page.getByLabel('Message').fill('Well done on your week 3 work, Tolu.');
+  await expect(page.getByRole('button', { name: /Tolu Adebayo/ })).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('textarea[id^="msg-dm"]')).toBeVisible();
+  await page.locator('textarea[id^="msg-dm"]').fill('Well done on your week 3 work, Tolu.');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('Well done on your week 3 work, Tolu.')).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).first().click({ force: true }).catch(() => {});
@@ -284,6 +291,43 @@ test('announcement reaches students; Esther replies to a private message', async
   await page.goto('/learn/messages');
   await page.getByRole('button', { name: /Message Esther/ }).click();
   await expect(page.getByText('Well done on your week 3 work, Tolu.')).toBeVisible();
+});
+
+test('live chat: Esther and a student in two tabs see messages instantly, both ways', async ({ page, context }) => {
+  await fresh(page);
+  await signInAs(page, 'owner@practice.academy');
+  await page.waitForURL(/\/desk$/);
+
+  // A second tab, signed in separately as the student.
+  const student = await context.newPage();
+  student.on('pageerror', (e) => errors.push(e.message));
+  await signInAs(student, 'student@practice.academy');
+  await student.waitForURL(/\/learn$/);
+  await student.goto('/learn/messages');
+  await student.getByRole('button', { name: /Message Esther/ }).click();
+  await expect(student.getByTestId('live-status')).toHaveText('Live');
+
+  // Esther's tab is still Esther.
+  await page.goto('/desk/messages');
+  await page.getByRole('button', { name: /Tolu Adebayo/ }).click();
+  await expect(page.locator('textarea[id^="msg-dm"]')).toBeVisible();
+  await page.locator('textarea[id^="msg-dm"]').fill('Are you free for a quick call on Friday?');
+  await page.getByRole('button', { name: 'Send' }).click();
+
+  // Arrives in the student's open chat with no refresh.
+  await expect(student.getByText('Are you free for a quick call on Friday?')).toBeVisible({ timeout: 3000 });
+
+  await student.getByLabel('Message').fill('Yes, after 4pm works for me.');
+  await student.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('list').getByText('Yes, after 4pm works for me.')).toBeVisible({ timeout: 3000 });
+
+  // Class chat too.
+  await student.getByRole('button', { name: /Class chat/ }).click();
+  await page.getByRole('button', { name: /Class chat|class/i }).first().click();
+  await page.getByLabel('Message').fill('Live class starts in 10 minutes.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(student.getByText('Live class starts in 10 minutes.')).toBeVisible({ timeout: 3000 });
+  await student.close();
 });
 
 test('assistant only sees what Esther allows; students cannot open the desk', async ({ page }) => {

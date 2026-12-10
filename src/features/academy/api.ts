@@ -52,7 +52,7 @@ export function can(p: Pick<Person, 'role'> | null | undefined, perm: Permission
 async function sessionPerson(): Promise<Person | null> {
   await ensureAcademySeeded();
   try {
-    const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null') as { id: string; exp: number } | null;
+    const s = JSON.parse(readSession() ?? 'null') as { id: string; exp: number } | null;
     if (!s || s.exp < Date.now()) return null;
     const p = (await aread('people')).find((x) => x.id === s.id);
     return p && !p.disabled ? p : null;
@@ -68,8 +68,19 @@ async function requirePerm(perm: Permission): Promise<Person> {
   if (!can(p, perm, await aread('site'))) throw new AppError('forbidden', 'You don’t have permission to do that.');
   return p;
 }
+// Each tab keeps its own sign-in, so Esther and a student can use two tabs side by side.
+// A new tab starts as whoever signed in most recently.
+function readSession(): string | null {
+  try { return sessionStorage.getItem(SESSION_KEY) ?? localStorage.getItem(SESSION_KEY); } catch { return localStorage.getItem(SESSION_KEY); }
+}
+function clearSession() {
+  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* storage may be off */ }
+  localStorage.removeItem(SESSION_KEY);
+}
 function startSession(p: Person) {
-  localStorage.setItem(SESSION_KEY, JSON.stringify({ id: p.id, exp: Date.now() + SESSION_TTL }));
+  const v = JSON.stringify({ id: p.id, exp: Date.now() + SESSION_TTL });
+  try { sessionStorage.setItem(SESSION_KEY, v); } catch { /* storage may be off */ }
+  localStorage.setItem(SESSION_KEY, v);
 }
 async function audit(actorId: ID, action: string, target: string) {
   await aupdate('audit', (l) => ({ next: [{ id: newId(), at: nowIso(), actorId, action, target }, ...l].slice(0, 500), result: undefined }));
@@ -119,7 +130,7 @@ export const session = {
     return toPublic(p);
   },
 
-  async signOut() { localStorage.removeItem(SESSION_KEY); },
+  async signOut() { clearSession(); },
 
   /** Practice mode only: jump straight into a sample account. */
   async practiceAs(kind: keyof typeof PRACTICE_ACCOUNTS): Promise<PublicPerson> {
@@ -162,7 +173,7 @@ export const session = {
 
   async resetPracticeData(): Promise<void> {
     await resetPractice();
-    localStorage.removeItem(SESSION_KEY);
+    clearSession();
   },
 };
 
@@ -1050,7 +1061,7 @@ export const desk = {
     if (Object.keys(fields).length) throw new AppError('validation', 'Check the highlighted fields.', fields);
     const saved = await aupdate('assignments', (l) => {
       if (input.id) { const i = l.findIndex((a) => a.id === input.id); l[i] = { ...l[i], ...input, title: input.title.trim() }; return { next: l, result: l[i] }; }
-      const a: Assignment = { id: newId(), cohortId: input.cohortId, weekId: input.weekId ?? null, title: input.title.trim(), instructionsHtml: input.instructionsHtml ?? '', dueAt: input.dueAt, acceptFile: input.acceptFile ?? true, acceptLink: input.acceptLink ?? true, acceptText: input.acceptText ?? false, shareWithClass: input.shareWithClass ?? false, allowResubmit: input.allowResubmit ?? true, requiredForCertificate: input.requiredForCertificate ?? true, createdAt: nowIso() };
+      const a: Assignment = { id: newId(), cohortId: input.cohortId, weekId: input.weekId ?? null, title: input.title.trim(), instructionsHtml: input.instructionsHtml ?? '', dueAt: input.dueAt, acceptFile: input.acceptFile ?? true, acceptLink: input.acceptLink ?? true, acceptText: input.acceptText ?? true, shareWithClass: input.shareWithClass ?? false, allowResubmit: input.allowResubmit ?? true, requiredForCertificate: input.requiredForCertificate ?? true, createdAt: nowIso() };
       return { next: [...l, a], result: a };
     });
     await audit(me.id, input.id ? 'updated assignment' : 'created assignment', saved.title);

@@ -92,7 +92,7 @@ export function DeskLayout() {
         <LogoMark className="h-8 w-8" />
         <div className="leading-tight"><p className="font-serif text-[1.05rem]">The Endowed Academy</p><p className="text-[0.7rem] uppercase tracking-[0.16em] text-copper">Teaching desk</p></div>
       </div>
-      <div className="flex-1 overflow-y-auto px-3 pb-6">{nav}</div>
+      <div className="scrollbar-dark flex-1 overflow-y-auto px-3 pb-6">{nav}</div>
       <div className="border-t border-white/10 p-3">
         <Link to="/admin" className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-mist hover:bg-white/5 hover:text-ivory"><Sparkles className="h-4 w-4" /> Blog dashboard</Link>
         <Link to="/" className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-mist hover:bg-white/5 hover:text-ivory"><ExternalLink className="h-4 w-4" /> View the website</Link>
