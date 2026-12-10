@@ -435,6 +435,48 @@ test('answer library, live sessions and cohort report', async ({ page, context }
   await student.close();
 });
 
+test('student stories: write, Esther approves and features, public page, class comments', async ({ page, context }) => {
+  await fresh(page);
+  const student = await context.newPage();
+  student.on('pageerror', (e) => errors.push(e.message));
+  await signInAs(student, 'student@practice.academy');
+  await student.waitForURL(/\/learn$/);
+  await student.goto('/learn/stories');
+  await expect(student.getByText('What changed when I stopped posting every day')).toBeVisible(); // sample, class only
+  await student.getByRole('link', { name: 'Write a story' }).first().click();
+  await student.getByLabel('Title').fill('How I got my first paying client');
+  await student.getByRole('textbox', { name: 'Your story' }).click();
+  await student.keyboard.type('Three weeks ago I had never charged anyone for social media work. After the lesson on clear captions I rewrote my own page, posted three planned posts, and a bakery owner messaged me to manage her page for a month. I said yes and sent my first invoice. ');
+  await student.getByRole('checkbox', { name: /share it on the public website/ }).check();
+  await student.getByLabel('Name to show on the website').selectOption('first');
+  await student.getByRole('button', { name: 'Send to Esther' }).click();
+  await expect(student.getByText('Sent to Esther.', { exact: false })).toBeVisible();
+  await expect(student.getByText('Waiting for Esther')).toBeVisible();
+
+  await signInAs(page, 'owner@practice.academy');
+  await page.waitForURL(/\/desk$/);
+  await page.goto('/desk/stories');
+  await page.getByRole('button', { name: /How I got my first paying client/ }).click();
+  await page.getByRole('button', { name: 'Publish and feature on website' }).click();
+  await expect(page.getByText('Published and featured on the website')).toBeVisible();
+
+  await page.goto('/stories');
+  await expect(page.getByRole('link', { name: /How I got my first paying client/ })).toBeVisible();
+  await expect(page.getByText(/Tolu · 1 min read/)).toBeVisible();
+  await expect(page.getByText('What changed when I stopped posting every day')).toHaveCount(0); // never public without consent
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'In their own words' })).toBeVisible();
+
+  await student.goto('/learn/stories?tab=class');
+  await student.getByRole('link', { name: /How I got my first paying client/ }).click();
+  await student.getByRole('button', { name: 'Applaud' }).click();
+  await expect(student.getByRole('button', { name: 'Applauded' })).toBeVisible();
+  await student.getByLabel('Add a comment').fill('Thank you Esther for featuring this!');
+  await student.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(student.getByText('Thank you Esther for featuring this!')).toBeVisible();
+  await student.close();
+});
+
 test('assistant only sees what Esther allows; students cannot open the desk', async ({ page }) => {
   await fresh(page);
   await signInAs(page, 'assistant@practice.academy');
@@ -519,14 +561,14 @@ test('no serious axe violations on main screens', async ({ page }) => {
     const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
     expect(bad.map((v) => `${path}: ${v.id} (${v.nodes.length}) ${v.nodes[0]?.target} ${v.nodes[0]?.html.slice(0, 160)} ${(v.nodes[0]?.failureSummary ?? "").slice(0, 200)}`), `axe on ${path}`).toEqual([]);
   };
-  for (const p of ['/', '/courses', '/about', '/faq', '/contact', '/login', '/register']) await scan(p);
+  for (const p of ['/', '/courses', '/about', '/faq', '/contact', '/login', '/register', '/stories']) await scan(p);
   await signInAs(page, 'student@practice.academy');
   await page.waitForURL(/\/learn$/);
-  for (const p of ['/learn', '/learn/course', '/learn/assignments', '/learn/community', '/learn/messages', '/learn/writing', '/learn/workbook', '/learn/progress', '/learn/settings', '/learn/live']) await scan(p);
+  for (const p of ['/learn', '/learn/course', '/learn/assignments', '/learn/community', '/learn/messages', '/learn/writing', '/learn/workbook', '/learn/progress', '/learn/settings', '/learn/live', '/learn/stories']) await scan(p);
   await page.evaluate(() => localStorage.clear());
   await fresh(page);
   await signInAs(page, 'owner@practice.academy');
   await page.waitForURL(/\/desk$/);
-  for (const p of ['/desk', '/desk/curriculum', '/desk/students', '/desk/review', '/desk/messages', '/desk/site', '/desk/team', '/desk/certificates', '/desk/answers', '/desk/live', '/desk/report']) await scan(p);
+  for (const p of ['/desk', '/desk/curriculum', '/desk/students', '/desk/review', '/desk/messages', '/desk/site', '/desk/team', '/desk/certificates', '/desk/answers', '/desk/live', '/desk/report', '/desk/stories']) await scan(p);
 });
 });

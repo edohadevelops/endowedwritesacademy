@@ -114,8 +114,13 @@ export function ensureAcademySeeded(): Promise<void> {
   if (seeding) return seeding;
   seeding = (async () => {
     const meta = await aread('meta');
-    if (meta && meta.version === SEED_VERSION) return;
-    await seed();
+    if (!meta || meta.version !== SEED_VERSION) await seed();
+    // Later additions are layered on without resetting anyone's practice data.
+    const now = await aread('meta');
+    if (now && !now.extras?.includes('stories')) {
+      await seedStories();
+      await awrite('meta', { ...now, extras: [...(now.extras ?? []), 'stories'] });
+    }
   })().finally(() => { seeding = null; });
   return seeding;
 }
@@ -256,4 +261,25 @@ async function seed(): Promise<void> {
     awrite('focus', []), awrite('site', structuredClone(DEFAULT_SITE)), awrite('audit', []),
   ]);
   await awrite('meta', { seededAt: iso(now), version: SEED_VERSION });
+}
+
+/** Sample student stories: two on the class feed and one waiting for Esther. Never featured publicly. */
+async function seedStories(): Promise<void> {
+  const people = await aread('people');
+  const by = (email: string) => people.find((p) => p.email === email);
+  const a = by('chidinma@sample.academy'); const b = by('bolaji@sample.academy'); const c = by('amaka@sample.academy');
+  if (!a || !b || !c) return;
+  const day = 86_400_000; const t = Date.now();
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const mk = (author: typeof a, n: number, title: string, html: string, status: 'published' | 'pending', applause: string[]) => ({
+    id: `story-sample-${n}`, cohortId: 'cohort-current', authorId: author.id, title, slug: `sample-story-${n}`, html: `<p><em>Sample post.</em></p>${html}`, coverMediaId: null,
+    status, reviewNote: '', allowPublic: false, featured: false, publicName: 'first' as const, applause, submittedAt: iso(t - (6 - n) * day),
+    publishedAt: status === 'published' ? iso(t - (5 - n) * day) : null, reviewedBy: null, createdAt: iso(t - (7 - n) * day), updatedAt: iso(t - (6 - n) * day),
+  });
+  await awrite('stories', [
+    mk(a, 1, 'What changed when I stopped posting every day', '<p>For two years I posted something every single day for my small food business. I was tired and the numbers barely moved.</p><p>In week 2 we learned to start with why. I cut back to three planned posts a week, each with one clear purpose. Fewer posts, but people now save and share them.</p><p>My one tip: write the purpose of a post in one sentence before you design anything.</p>', 'published', [b.id, c.id]),
+    mk(b, 2, 'Writing my first caption without fear', '<p>I used to rewrite one caption for an hour. This week I tried the simple formula from the lesson: hook, story, call to action.</p><p>My first try was not perfect, but I posted it, and two people sent me a message asking for prices. That was the first time a caption did any work for me.</p>', 'published', [a.id]),
+    mk(c, 3, 'My vision board, one month later', '<p>When we made vision boards in week 1, I put “speak at a youth event” in the middle. Last week I was invited to share at my church youth fellowship.</p><p>Writing goals down where I see them every morning made me act on them. I am sharing this so it encourages someone else in the class.</p>', 'pending', []),
+  ]);
+  await awrite('storyComments', [{ id: 'story-sample-c1', postId: 'story-sample-1', authorId: b.id, body: 'This is so true. I am trying three posts a week from Monday. (Sample comment)', hidden: false, createdAt: iso(t - 3 * day) }]);
 }

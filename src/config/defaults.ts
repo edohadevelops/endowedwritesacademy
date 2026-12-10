@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   navLinks: [
     { label: 'About', url: '/about' },
     { label: 'Courses', url: '/courses' },
+    { label: 'Stories', url: '/stories' },
     { label: 'Blog', url: '/blog' },
     { label: 'FAQ', url: '/faq' },
     { label: 'Contact', url: '/contact' },

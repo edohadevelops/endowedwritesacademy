@@ -115,7 +115,7 @@ export interface MediaItem {
   kind: 'video' | 'audio' | 'document' | 'image' | 'other';
   ownerId: ID;
   /** Lesson media is private to enrolled students; submissions to the student and staff. */
-  scope: 'lesson' | 'submission' | 'public' | 'workbook';
+  scope: 'lesson' | 'submission' | 'public' | 'workbook' | 'story';
   createdAt: ISO;
 }
 
@@ -292,3 +292,35 @@ export interface LiveSession {
   createdBy: ID;
   createdAt: ISO;
 }
+
+/**
+ * A student's post in "Student stories". Esther reviews every post first.
+ * Approved posts appear on the class feed; with the student's consent she can
+ * also feature one on the public website.
+ */
+export type StoryStatus = 'draft' | 'pending' | 'changes' | 'published' | 'declined';
+export interface StoryPost {
+  id: ID;
+  cohortId: ID;
+  authorId: ID;
+  title: string;
+  slug: string;
+  html: string;
+  coverMediaId: ID | null;
+  status: StoryStatus;
+  /** Esther's note when she asks for changes or declines. */
+  reviewNote: string;
+  /** The student agreed that Esther may feature this on the public website. */
+  allowPublic: boolean;
+  /** Esther chose to feature it publicly (only possible when allowPublic). */
+  featured: boolean;
+  /** How the author's name appears publicly. */
+  publicName: 'full' | 'first';
+  applause: ID[];
+  submittedAt: ISO | null;
+  publishedAt: ISO | null;
+  reviewedBy: ID | null;
+  createdAt: ISO;
+  updatedAt: ISO;
+}
+export interface StoryComment { id: ID; postId: ID; authorId: ID; body: string; hidden: boolean; createdAt: ISO }

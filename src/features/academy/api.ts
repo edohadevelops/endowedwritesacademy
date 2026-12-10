@@ -13,7 +13,7 @@ import {
 import type {
   Person, PublicPerson, Role, StaffRole, Cohort, Week, Lesson, Assignment, Submission, Enrolment, Payment, Progress, Note,
   Thread, Announcement, NotificationKind, Prompt, Draft, Certificate, SiteContent,
-  MediaItem, Workbook, Preferences, Bookmark, ID, Programme, Group, AnswerEntry, LiveSession,
+  MediaItem, Workbook, Preferences, Bookmark, ID, Programme, Group, AnswerEntry, LiveSession, StoryPost, StoryComment,
 } from './types';
 import { rank, topicOf, topicLabel, looksLikeQuestion, similarity, OTHER_TOPIC } from './matching';
 
@@ -192,15 +192,16 @@ const LIMITS: Record<MediaItem['scope'], { types: RegExp; maxMb: number }> = {
   submission: { types: /pdf|word|document|text\/plain|rtf|opendocument|image\/(png|jpeg)/, maxMb: 20 },
   public: { types: /^image\/(png|jpeg|webp|svg\+xml)$/, maxMb: 8 },
   workbook: { types: /pdf/, maxMb: 50 },
+  story: { types: /^image\/(png|jpeg|webp)$/, maxMb: 6 },
 };
 
 export const media = {
   async upload(file: File, scope: MediaItem['scope']): Promise<MediaItem> {
     const me = await requirePerson();
-    if (scope !== 'submission' && !isStaff(me.role)) throw new AppError('forbidden', 'Only academy staff can upload this kind of file.');
+    if (scope !== 'submission' && scope !== 'story' && !isStaff(me.role)) throw new AppError('forbidden', 'Only academy staff can upload this kind of file.');
     const rule = LIMITS[scope];
     const type = file.type || 'application/octet-stream';
-    if (!rule.types.test(type)) throw new AppError('validation', scope === 'submission' ? 'Upload a PDF, Word document, text file or image.' : 'That file type isn’t supported here.');
+    if (!rule.types.test(type)) throw new AppError('validation', scope === 'submission' ? 'Upload a PDF, Word document, text file or image.' : scope === 'story' ? 'Use a JPG, PNG or WebP photo.' : 'That file type isn’t supported here.');
     if (file.size > rule.maxMb * 1024 * 1024) throw new AppError('validation', `That file is larger than ${rule.maxMb} MB.`);
     const item: MediaItem = { id: newId(), filename: file.name.replace(/[^\w.\- ]+/g, '_').slice(0, 120), mimeType: type, sizeBytes: file.size, kind: kindOf(type), ownerId: me.id, scope, createdAt: nowIso() };
     await putBlob(item.id, file);
@@ -213,7 +214,15 @@ export const media = {
     if (!mediaId) return null;
     const item = (await aread('media')).find((m) => m.id === mediaId);
     if (!item) return null;
-    if (item.scope !== 'public') {
+    if (item.scope === 'story') {
+      // Story photos follow their post: the author and staff always; classmates once it's
+      // published; everyone once Esther features it publicly with the author's consent.
+      const post = (await aread('stories')).find((p) => p.coverMediaId === mediaId);
+      const me = await sessionPerson();
+      const ok = !!post && (post.featured && post.allowPublic && post.status === 'published'
+        || (!!me && (isStaff(me.role) || me.id === post.authorId || (post.status === 'published' && (await canReadStories(me))))));
+      if (!ok && !(me && item.ownerId === me.id)) return null;
+    } else if (item.scope !== 'public') {
       const me = await sessionPerson();
       if (!me) return null;
       if (!isStaff(me.role)) {
@@ -714,6 +723,162 @@ async function rateLimit(personId: ID, kind: 'thread' | 'reply' | 'chat', perTen
     : kind === 'reply' ? replies.filter((r) => r.authorId === personId && r.createdAt > since).length
       : chat.filter((m) => m.authorId === personId && m.createdAt > since).length;
   if (n >= perTenMinutes) throw new AppError('rate_limited', 'You’re posting very quickly. Wait a few minutes and try again.');
+}
+
+// ------------------------------------------------------------------ student stories
+/** Enrolled students (current or past) can read and write stories. */
+async function canReadStories(me: Person): Promise<boolean> {
+  if (isStaff(me.role)) return true;
+  return (await aread('enrolments')).some((e) => e.studentId === me.id && e.status === 'active');
+}
+const slugify = (t: string) => t.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_-]+/g, '-').slice(0, 60) || 'story';
+function storyCard(p: StoryPost, people: Person[], comments: StoryComment[], meId?: ID) {
+  const a = people.find((x) => x.id === p.authorId);
+  const text = p.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  return {
+    post: p, author: { id: p.authorId, name: a?.name ?? 'Former student', headline: a?.headline ?? '' },
+    excerpt: text.slice(0, 180) + (text.length > 180 ? '…' : ''), minutes: Math.max(1, Math.round(wordCount(text) / 200)),
+    comments: comments.filter((c) => c.postId === p.id && !c.hidden).length, applauded: !!meId && p.applause.includes(meId),
+  };
+}
+
+export const stories = {
+  /** Published stories, newest first. "class" limits to the reader's own cohort. */
+  async feed(scope: 'everyone' | 'class' = 'everyone') {
+    const me = await requirePerson();
+    if (!(await canReadStories(me))) throw new AppError('forbidden', 'Stories open once you’re enrolled.');
+    const ctx = await studentContext();
+    const [list, people, comments] = await Promise.all([aread('stories'), aread('people'), aread('storyComments')]);
+    return list.filter((p) => p.status === 'published' && (scope === 'everyone' || p.cohortId === ctx?.cohort.id))
+      .sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? '')).map((p) => storyCard(p, people, comments, me.id));
+  },
+  async mine() {
+    const me = await requirePerson();
+    const [list, people, comments] = await Promise.all([aread('stories'), aread('people'), aread('storyComments')]);
+    return list.filter((p) => p.authorId === me.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((p) => storyCard(p, people, comments, me.id));
+  },
+  async get(id: ID) {
+    const me = await requirePerson();
+    const [list, people, comments] = await Promise.all([aread('stories'), aread('people'), aread('storyComments')]);
+    const p = list.find((x) => x.id === id);
+    const mineOrStaff = !!p && (p.authorId === me.id || isStaff(me.role));
+    if (!p || (!mineOrStaff && !(p.status === 'published' && (await canReadStories(me))))) throw new AppError('not_found', 'That story isn’t available.');
+    const visible = mineOrStaff ? p : { ...p, reviewNote: '' };
+    return {
+      ...storyCard(visible, people, comments, me.id), isAuthor: p.authorId === me.id, canModerate: can(me, 'moderate', await aread('site')),
+      thread: comments.filter((c) => c.postId === id && !c.hidden).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((c) => {
+        const a = people.find((x) => x.id === c.authorId);
+        return { comment: c, author: { name: a?.name ?? 'Former student', role: a?.role ?? 'student' } };
+      }),
+    };
+  },
+  /** Creates or updates the author's own post. Editing a published post sends it back for review. */
+  async save(input: { id?: ID; title: string; html: string; coverMediaId?: ID | null; allowPublic: boolean; publicName: 'full' | 'first' }): Promise<StoryPost> {
+    const me = await requirePerson();
+    const ctx = await studentContext();
+    if (!ctx || accessState(ctx.enrolment, ctx.cohort) !== 'active') throw new AppError('forbidden', 'You can write stories while your cohort is open.');
+    const title = input.title.trim();
+    if (title.length < 4) throw new AppError('validation', 'Give your story a title.', { title: 'Give your story a title.' });
+    return aupdate('stories', (l) => {
+      const i = input.id ? l.findIndex((p) => p.id === input.id) : -1;
+      if (i >= 0 && l[i].authorId !== me.id) throw new AppError('forbidden', 'You can only edit your own stories.');
+      const prev = i >= 0 ? l[i] : null;
+      const backToReview = prev && (prev.status === 'published' || prev.status === 'pending');
+      const rec: StoryPost = {
+        id: prev?.id ?? newId(), cohortId: prev?.cohortId ?? ctx.cohort.id, authorId: me.id, title: title.slice(0, 140), slug: `${slugify(title)}-${(prev?.id ?? newId()).slice(0, 6)}`,
+        html: input.html, coverMediaId: input.coverMediaId ?? null, status: backToReview ? 'pending' : prev?.status === 'changes' || prev?.status === 'declined' ? prev.status : prev?.status ?? 'draft',
+        reviewNote: prev?.reviewNote ?? '', allowPublic: input.allowPublic, featured: !!prev?.featured && input.allowPublic && !backToReview, publicName: input.publicName,
+        applause: prev?.applause ?? [], submittedAt: backToReview ? nowIso() : prev?.submittedAt ?? null, publishedAt: backToReview ? null : prev?.publishedAt ?? null,
+        reviewedBy: prev?.reviewedBy ?? null, createdAt: prev?.createdAt ?? nowIso(), updatedAt: nowIso(),
+      };
+      if (i >= 0) l[i] = rec; else l.unshift(rec);
+      return { next: l, result: rec };
+    });
+  },
+  async submit(id: ID): Promise<void> {
+    const me = await requirePerson();
+    const p = (await aread('stories')).find((x) => x.id === id && x.authorId === me.id);
+    if (!p) throw new AppError('not_found', 'That story doesn’t exist.');
+    if (wordCount(p.html.replace(/<[^>]+>/g, ' ')) < 40) throw new AppError('validation', 'Write at least 40 words before sending it to Esther.');
+    await aupdate('stories', (l) => ({ next: l.map((x) => (x.id === id ? { ...x, status: 'pending', submittedAt: nowIso(), updatedAt: nowIso() } : x)), result: undefined }));
+    const staff = (await aread('people')).filter((x) => x.role === 'owner' || x.role === 'admin').map((x) => x.id);
+    await notifyPeople(staff, 'community', `New story to review: ${p.title}`, me.name, `/desk/stories?s=${id}`);
+  },
+  async remove(id: ID): Promise<void> {
+    const me = await requirePerson();
+    const p = (await aread('stories')).find((x) => x.id === id);
+    if (!p || (p.authorId !== me.id && !can(me, 'moderate', await aread('site')))) throw new AppError('forbidden', 'You can only delete your own stories.');
+    await aupdate('stories', (l) => ({ next: l.filter((x) => x.id !== id), result: undefined }));
+  },
+  async applaud(id: ID): Promise<void> {
+    const me = await requirePerson();
+    if (!(await canReadStories(me))) throw new AppError('forbidden', 'Stories open once you’re enrolled.');
+    await aupdate('stories', (l) => ({ next: l.map((x) => (x.id === id && x.status === 'published' ? { ...x, applause: x.applause.includes(me.id) ? x.applause.filter((a) => a !== me.id) : [...x.applause, me.id] } : x)), result: undefined }));
+  },
+  async comment(id: ID, body: string): Promise<void> {
+    const me = await requirePerson();
+    const p = (await aread('stories')).find((x) => x.id === id && x.status === 'published');
+    if (!p || !(await canReadStories(me))) throw new AppError('forbidden', 'You can’t comment on this story.');
+    const text = body.trim();
+    if (!text) throw new AppError('validation', 'Write a comment first.');
+    await rateLimit(me.id, 'reply', 20);
+    await aupdate('storyComments', (l) => ({ next: [...l, { id: newId(), postId: id, authorId: me.id, body: text.slice(0, 2000), hidden: false, createdAt: nowIso() }], result: undefined }));
+    if (p.authorId !== me.id) await notifyPeople([p.authorId], 'community', `${me.name} commented on “${p.title}”`, text.slice(0, 80), `/learn/stories/${id}`);
+  },
+  async hideComment(commentId: ID): Promise<void> {
+    const me = await requirePerm('moderate');
+    await aupdate('storyComments', (l) => ({ next: l.map((c) => (c.id === commentId ? { ...c, hidden: true } : c)), result: undefined }));
+    await audit(me.id, 'hid a story comment', commentId);
+  },
+
+  // ---- Esther's review
+  async queue(filter: 'pending' | 'published' | 'all' = 'pending') {
+    await requirePerm('moderate');
+    const [list, people, comments] = await Promise.all([aread('stories'), aread('people'), aread('storyComments')]);
+    return list.filter((p) => p.status !== 'draft' && (filter === 'all' || (filter === 'pending' ? p.status === 'pending' : p.status === 'published')))
+      .sort((a, b) => (b.submittedAt ?? b.updatedAt).localeCompare(a.submittedAt ?? a.updatedAt)).map((p) => storyCard(p, people, comments));
+  },
+  async review(id: ID, decision: 'publish' | 'feature' | 'changes' | 'decline', note = ''): Promise<void> {
+    const me = await requirePerm('moderate');
+    const p = (await aread('stories')).find((x) => x.id === id);
+    if (!p) throw new AppError('not_found', 'That story doesn’t exist.');
+    if ((decision === 'changes' || decision === 'decline') && note.trim().length < 5) throw new AppError('validation', 'Add a short note so the student knows what to do.');
+    if (decision === 'feature' && !p.allowPublic) throw new AppError('forbidden', 'The student didn’t agree to share this publicly, so it can only go on the class feed.');
+    const status = decision === 'changes' ? 'changes' : decision === 'decline' ? 'declined' : 'published';
+    await aupdate('stories', (l) => ({ next: l.map((x) => (x.id === id ? { ...x, status, featured: decision === 'feature' ? true : decision === 'publish' ? false : x.featured && status === 'published', reviewNote: note.trim(), reviewedBy: me.id, publishedAt: status === 'published' ? x.publishedAt ?? nowIso() : null, updatedAt: nowIso() } : x)), result: undefined }));
+    const msg = decision === 'feature' ? ['Your story is published, and featured on the website!', 'Thank you for sharing it.']
+      : decision === 'publish' ? ['Your story is published', 'Your classmates can read it now.']
+        : decision === 'changes' ? ['Esther suggested a few changes to your story', note.trim().slice(0, 90)] : ['Your story wasn’t published', note.trim().slice(0, 90)];
+    await notifyPeople([p.authorId], 'feedback', msg[0], msg[1], `/learn/stories/${id}`);
+    await audit(me.id, `story ${decision}`, p.title);
+  },
+  async setFeatured(id: ID, featured: boolean): Promise<void> {
+    const me = await requirePerm('moderate');
+    const p = (await aread('stories')).find((x) => x.id === id);
+    if (!p || p.status !== 'published') throw new AppError('conflict', 'Only published stories can be featured.');
+    if (featured && !p.allowPublic) throw new AppError('forbidden', 'The student didn’t agree to share this publicly.');
+    await aupdate('stories', (l) => ({ next: l.map((x) => (x.id === id ? { ...x, featured } : x)), result: undefined }));
+    await audit(me.id, featured ? 'featured story' : 'unfeatured story', p.title);
+  },
+
+  // ---- public website (no sign-in)
+  async publicList() {
+    const [list, people] = await Promise.all([aread('stories'), aread('people')]);
+    return list.filter((p) => p.status === 'published' && p.featured && p.allowPublic).sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? '')).map((p) => publicStory(p, people));
+  },
+  async publicGet(slug: string) {
+    const [list, people] = await Promise.all([aread('stories'), aread('people')]);
+    const p = list.find((x) => x.slug === slug && x.status === 'published' && x.featured && x.allowPublic);
+    if (!p) throw new AppError('not_found', 'That story isn’t available.');
+    return { ...publicStory(p, people), html: p.html };
+  },
+};
+function publicStory(p: StoryPost, people: Person[]) {
+  const a = people.find((x) => x.id === p.authorId);
+  const name = a ? (p.publicName === 'first' ? a.name.split(' ')[0] : a.name) : 'A student';
+  const text = p.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  // Only what the student agreed to share: no email, no class details.
+  return { id: p.id, slug: p.slug, title: p.title, author: name, coverMediaId: p.coverMediaId, publishedAt: p.publishedAt, excerpt: text.slice(0, 200) + (text.length > 200 ? '…' : ''), minutes: Math.max(1, Math.round(wordCount(text) / 200)) };
 }
 
 // ------------------------------------------------------------------ chat (students and staff)

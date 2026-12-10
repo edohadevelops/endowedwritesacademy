@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { resetPractice, aread, aupdate } from '@/features/academy/store';
-import { session, enrol, learn, desk, chat, media, catalog, can } from '@/features/academy/api';
+import { session, enrol, learn, desk, chat, media, catalog, can, stories } from '@/features/academy/api';
 import { PRACTICE_ACCOUNTS } from '@/features/academy/seed';
 import { subscribe } from '@/lib/data/events';
 import {
@@ -323,5 +323,47 @@ describe('academy (practice mode)', () => {
     expect(r.weekly.length).toBeGreaterThan(0);
     expect(r.assignments.length).toBeGreaterThan(0);
     expect(r.questions.unanswered).toBeGreaterThan(0);
+  });
+
+  it('student stories: Esther approves first, public only with consent, edits go back to review', async () => {
+    await session.practiceAs('student');
+    const body = '<p>' + 'I learned to plan my posts around one clear purpose and it changed how people respond. '.repeat(4) + '</p>';
+    // Sample posts exist on the class feed, none of them public.
+    expect((await stories.feed()).length).toBeGreaterThanOrEqual(2);
+    expect(await stories.publicList()).toEqual([]);
+
+    const draft = await stories.save({ title: 'My first client', html: '<p>Too short</p>', allowPublic: false, publicName: 'first' });
+    await expect(stories.submit(draft.id)).rejects.toThrow(/40 words/);
+    await stories.save({ id: draft.id, title: 'My first client', html: body, allowPublic: false, publicName: 'first' });
+    await stories.submit(draft.id);
+    expect((await stories.feed()).some((c) => c.post.id === draft.id)).toBe(false); // not visible until approved
+
+    await session.practiceAs('owner');
+    expect((await stories.queue('pending')).some((c) => c.post.id === draft.id)).toBe(true);
+    await expect(stories.review(draft.id, 'feature')).rejects.toThrow(/didn’t agree/);
+    await expect(stories.review(draft.id, 'changes', '')).rejects.toThrow(/note/);
+    await stories.review(draft.id, 'publish');
+    expect(await stories.publicList()).toEqual([]);
+
+    await session.practiceAs('student');
+    const card = (await stories.feed('class')).find((c) => c.post.id === draft.id)!;
+    expect(card.post.status).toBe('published');
+    await stories.applaud(draft.id);
+    await stories.comment(draft.id, 'Proud of this one.');
+    expect((await stories.get(draft.id)).thread.length).toBe(1);
+
+    // The author agrees to share it publicly; editing a published post sends it back to Esther.
+    await stories.save({ id: draft.id, title: 'My first paying client', html: body, allowPublic: true, publicName: 'first' });
+    expect((await stories.get(draft.id)).post.status).toBe('pending');
+    await session.practiceAs('owner');
+    await stories.review(draft.id, 'feature');
+    const pub = await stories.publicList();
+    expect(pub).toHaveLength(1);
+    expect(pub[0].author).toBe('Tolu'); // first name only, as the student chose
+    expect(JSON.stringify(pub[0])).not.toContain('@');
+    expect((await stories.publicGet(pub[0].slug)).html).toContain('clear purpose');
+
+    // Another student can't edit it.
+    await expect(stories.save({ id: draft.id, title: 'Hijack', html: body, allowPublic: true, publicName: 'full' })).rejects.toThrow();
   });
 });

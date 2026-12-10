@@ -6,6 +6,7 @@ import { useAcademy, Async, Pill, Empty, Field } from '@/features/academy/ui';
 import { formatDay, money } from '@/features/academy/rules';
 import type { Cohort, TutorCard } from '@/features/academy/types';
 import { useHead } from '@/features/seo/useHead';
+import { FeaturedStories } from './PublicStories';
 import type { CohortOffer } from '@/features/academy/api';
 
 function Section({ children, className = '', tone = 'light', id, label }: { children: ReactNode; className?: string; tone?: 'light' | 'dark' | 'paper'; id?: string; label?: string }) {
@@ -178,6 +179,8 @@ export function AcademyHome() {
               </div>
             </div>
           </Section>
+
+          <FeaturedStories />
 
           <Section label="Join">
             <div className="grid grid-cols-1 items-start gap-10 md:grid-cols-2">

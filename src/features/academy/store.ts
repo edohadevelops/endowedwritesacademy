@@ -6,7 +6,7 @@ import { publish, onRemoteChange } from './realtime';
 import { notify } from '@/lib/data/events';
 import type {
   Person, Programme, Cohort, Week, Lesson, MediaItem, Workbook, Assignment, Submission, Enrolment, Payment, Progress,
-  Note, Thread, Reply, ChatMessage, ChatRead, Group, AnswerEntry, LiveSession, Announcement, Notification, Prompt, Draft, Certificate, FocusSession,
+  Note, Thread, Reply, ChatMessage, ChatRead, Group, AnswerEntry, LiveSession, StoryPost, StoryComment, Announcement, Notification, Prompt, Draft, Certificate, FocusSession,
   SiteContent, AuditEvent,
 } from './types';
 
@@ -34,6 +34,8 @@ export interface AcademyCollections {
   groups: Group[];
   answers: AnswerEntry[];
   sessions: LiveSession[];
+  stories: StoryPost[];
+  storyComments: StoryComment[];
   announcements: Announcement[];
   notifications: Notification[];
   prompts: Prompt[];
@@ -42,7 +44,7 @@ export interface AcademyCollections {
   focus: FocusSession[];
   site: SiteContent | null;
   audit: AuditEvent[];
-  meta: { seededAt: string; version: number } | null;
+  meta: { seededAt: string; version: number; extras?: string[] } | null;
 }
 export type AKey = keyof AcademyCollections;
 

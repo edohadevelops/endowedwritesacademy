@@ -87,6 +87,14 @@ const DeskAnswers = lazy(() => DI().then((m) => ({ default: m.DeskAnswers })));
 const DeskLive = lazy(() => DI().then((m) => ({ default: m.DeskLive })));
 const DeskReport = lazy(() => DI().then((m) => ({ default: m.DeskReport })));
 const LivePage = lazy(() => import('@/pages/academy/learn/LivePages').then((m) => ({ default: m.LivePage })));
+const SP = () => import('@/pages/academy/learn/StoryPages');
+const StoriesPage = lazy(() => SP().then((m) => ({ default: m.StoriesPage })));
+const StoryEditor = lazy(() => SP().then((m) => ({ default: m.StoryEditor })));
+const StoryPage = lazy(() => SP().then((m) => ({ default: m.StoryPage })));
+const DeskStories = lazy(() => import('@/pages/academy/desk/DeskStories').then((m) => ({ default: m.DeskStories })));
+const PS = () => import('@/pages/academy/PublicStories');
+const PublicStoriesPage = lazy(() => PS().then((m) => ({ default: m.PublicStoriesPage })));
+const PublicStoryPage = lazy(() => PS().then((m) => ({ default: m.PublicStoryPage })));
 const MotionLab = import.meta.env.DEV ? lazy(() => import('@/pages/academy/dev/MotionLab')) : null;
 
 const load = (el: ReactNode) => (
@@ -124,6 +132,8 @@ const router = createBrowserRouter([
       { path: '/faq', element: load(<FaqPage />) },
       { path: '/contact', element: load(<ContactPage />) },
       { path: '/verify/:code?', element: load(<VerifyCertificate />) },
+      { path: '/stories', element: load(<PublicStoriesPage />) },
+      { path: '/stories/:slug', element: load(<PublicStoryPage />) },
       { path: '/enrol/:cohortId', element: load(<EnrolPage />) },
       { path: '/enrol/:cohortId/pay/:paymentId', element: load(<PaymentPage />) },
       { path: '*', element: <NotFound /> },
@@ -155,6 +165,10 @@ const router = createBrowserRouter([
       { path: 'settings', element: load(<SettingsPage />) },
       { path: 'certificate', element: load(<CertificatePage />) },
       { path: 'live', element: load(<LivePage />) },
+      { path: 'stories', element: load(<StoriesPage />) },
+      { path: 'stories/new', element: load(<StoryEditor />) },
+      { path: 'stories/:storyId', element: load(<StoryPage />) },
+      { path: 'stories/:storyId/edit', element: load(<StoryEditor />) },
       { path: '*', element: <Navigate to="/learn" replace /> },
     ],
   },
@@ -185,6 +199,8 @@ const router = createBrowserRouter([
       { path: 'answers', element: load(<DeskAnswers />) },
       { path: 'live', element: load(<DeskLive />) },
       { path: 'report', element: load(<DeskReport />) },
+      { path: 'stories', element: load(<DeskStories />) },
+      { path: 'stories/:storyId', element: load(<StoryPage />) },
       { path: '*', element: <Navigate to="/desk" replace /> },
     ],
   },

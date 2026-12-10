@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, CalendarRange, BookOpenText, Users, ClipboardCheck, Megaphone, MessagesSquare, MessageCircle, BookMarked, Award, CreditCard,
-  UserCog, Globe, History, BookOpenCheck, Video, BarChart3, Menu as MenuIcon, X, LogOut, ExternalLink, PenLine, Sparkles,
+  UserCog, Globe, History, BookOpenCheck, Video, BarChart3, Feather, Menu as MenuIcon, X, LogOut, ExternalLink, PenLine, Sparkles,
 } from 'lucide-react';
 import { desk, type Permission } from '@/features/academy/api';
 import { useAcademy, useAcademySession, Loading, PracticeBanner, Avatar } from '@/features/academy/ui';
@@ -25,6 +25,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { to: '/desk/answers', label: 'Answer library', icon: BookOpenCheck, perm: 'message', tour: 'nav-answers' },
     { to: '/desk/live', label: 'Live sessions', icon: Video, perm: 'desk' },
     { to: '/desk/community', label: 'Community', icon: MessagesSquare, perm: 'moderate' },
+    { to: '/desk/stories', label: 'Student stories', icon: Feather, perm: 'moderate', tour: 'nav-stories' },
     { to: '/desk/announcements', label: 'Announcements', icon: Megaphone, perm: 'announce' },
     { to: '/desk/prompts', label: 'Writing prompts', icon: PenLine, perm: 'announce' },
   ] },
