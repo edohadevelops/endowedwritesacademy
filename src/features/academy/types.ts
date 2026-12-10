@@ -136,8 +136,13 @@ export interface Assignment {
   shareWithClass: boolean;
   allowResubmit: boolean;
   requiredForCertificate: boolean;
+  /** Group work: one hand-in per group, shared by every member, with a group chat. */
+  groupWork?: boolean;
   createdAt: ISO;
 }
+
+/** A group of students working together on one group assignment. */
+export interface Group { id: ID; cohortId: ID; assignmentId: ID; name: string; memberIds: ID[]; createdAt: ISO }
 
 export type SubmissionStatus = 'submitted' | 'needs_revision' | 'complete';
 export interface Submission {
@@ -154,6 +159,8 @@ export interface Submission {
   feedback: { html: string; by: ID; at: ISO } | null;
   /** Staff-only note, never shown to the student. */
   staffNote: string;
+  /** Set for group work: the hand-in belongs to everyone in this group. */
+  groupId?: ID | null;
 }
 
 export type EnrolmentStatus = 'pending_payment' | 'active' | 'revoked';

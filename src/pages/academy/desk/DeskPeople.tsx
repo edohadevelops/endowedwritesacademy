@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   Search, UserPlus, ArrowLeft, ClipboardCheck, Plus, Pencil, Trash2, ExternalLink, FileUp, Megaphone, Pin, PinOff, EyeOff, Eye, CheckCircle2, PenLine,
-  MessagesSquare, Users, ChevronLeft, ChevronRight, Lock, Download,
+  MessagesSquare, Users, ChevronLeft, ChevronRight, Lock, Download, BellRing,
 } from 'lucide-react';
 import { desk, media } from '@/features/academy/api';
 import { useAcademy, useAcademySession, Async, PageTitle, Card, Empty, Pill, Field, Spinner, SectionHeading, ProgressBar, Avatar, When } from '@/features/academy/ui';
@@ -201,7 +201,7 @@ function AssignmentForm({ cohortId, a, onClose }: { cohortId: string; a: Assignm
   const toast = useToast();
   const weeks = useAcademy(() => desk.curriculum(cohortId).then((c) => c.weeks.map((w) => w.week)), [cohortId]);
   const toLocal = (iso: string) => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
-  const [f, setF] = useState({ title: a?.title ?? '', weekId: a?.weekId ?? '', instructionsHtml: a?.instructionsHtml ?? '', dueAt: a ? toLocal(a.dueAt) : '', acceptFile: a?.acceptFile ?? true, acceptLink: a?.acceptLink ?? true, acceptText: a?.acceptText ?? true, shareWithClass: a?.shareWithClass ?? false, allowResubmit: a?.allowResubmit ?? true, requiredForCertificate: a?.requiredForCertificate ?? true });
+  const [f, setF] = useState({ title: a?.title ?? '', weekId: a?.weekId ?? '', instructionsHtml: a?.instructionsHtml ?? '', dueAt: a ? toLocal(a.dueAt) : '', acceptFile: a?.acceptFile ?? true, acceptLink: a?.acceptLink ?? true, acceptText: a?.acceptText ?? true, shareWithClass: a?.shareWithClass ?? false, allowResubmit: a?.allowResubmit ?? true, requiredForCertificate: a?.requiredForCertificate ?? true, groupWork: a?.groupWork ?? false });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -231,6 +231,7 @@ function AssignmentForm({ cohortId, a, onClose }: { cohortId: string; a: Assignm
           <Toggle on={f.allowResubmit} onChange={(v) => setF({ ...f, allowResubmit: v })} label="Allow new versions" />
           <Toggle on={f.requiredForCertificate} onChange={(v) => setF({ ...f, requiredForCertificate: v })} label="Needed for certificate" />
         </div>
+        <Toggle on={f.groupWork} onChange={(v) => setF({ ...f, groupWork: v })} label="Group work" description="Students work in groups you choose. Each group gets its own chat, and one hand-in counts for the whole group." />
         <div className="flex items-center justify-end gap-2">{a && <button type="button" className="btn btn-ghost mr-auto text-danger" onClick={() => setConfirm(true)}><Trash2 className="h-4 w-4" /> Delete</button>}<button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary press" disabled={busy}>{busy && <Spinner />} Save</button></div>
       </form>
       <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} danger title="Delete this assignment?" body="Only possible before anyone hands it in." confirmLabel="Delete" onConfirm={async () => { try { await desk.deleteAssignment(a!.id); toast('Deleted'); onClose(); } catch (e) { setConfirm(false); toast(userMessage(e), 'error'); } }} />
@@ -240,10 +241,12 @@ function AssignmentForm({ cohortId, a, onClose }: { cohortId: string; a: Assignm
 
 export function DeskReview() {
   const { assignmentId = '' } = useParams();
+  const { perms } = useAcademySession();
+  const [reminding, setReminding] = useState<{ id: string; name: string }[] | null>(null);
   const [params, setParams] = useSearchParams();
   const data = useAcademy(() => desk.review(assignmentId), [assignmentId]);
   const rows = data.data?.rows ?? [];
-  const selectedId = params.get('s') ?? rows.find((r) => r.latest?.status === 'submitted')?.student.id ?? rows.find((r) => r.latest)?.student.id ?? null;
+  const selectedId = params.get('s') ?? rows.find((r) => r.latest?.status === 'submitted')?.student.id ?? rows.find((r) => r.latest)?.student.id ?? rows[0]?.student.id ?? null;
   const idx = rows.findIndex((r) => r.student.id === selectedId);
   const row = rows[idx];
   const go = (i: number) => rows[i] && setParams({ s: rows[i].student.id });
@@ -255,7 +258,11 @@ export function DeskReview() {
         {(d) => (
           <>
             <h1 className="font-serif text-3xl font-medium">{d.assignment.title}</h1>
-            <p className="mt-1 text-sm text-stone">Due {formatWhen(d.assignment.dueAt)} · {rows.filter((r) => r.latest).length} of {rows.length} handed in</p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
+              <p className="text-sm text-stone">Due {formatWhen(d.assignment.dueAt)} · {rows.filter((r) => r.latest).length} of {rows.length} handed in</p>
+              {perms?.message && rows.some((r) => !r.latest) && <button className="btn btn-outline btn-sm press" onClick={() => setReminding(rows.filter((r) => !r.latest).map((r) => r.student))} data-tour="remind-all"><BellRing className="h-4 w-4" /> Remind {rows.filter((r) => !r.latest).length} who haven’t handed in</button>}
+            </div>
+            {d.assignment.groupWork && <GroupsPanel assignmentId={d.assignment.id} groups={d.groups} rows={rows} />}
             <div className="mt-6 grid grid-cols-1 gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
               <nav aria-label="Students" className="lg:sticky lg:top-20 lg:self-start">
                 <ul className="scrollbar-none flex gap-2 overflow-x-auto lg:block lg:max-h-[70vh] lg:space-y-1 lg:overflow-y-auto">
@@ -270,17 +277,121 @@ export function DeskReview() {
                   ))}
                 </ul>
               </nav>
-              {row ? <ReviewPane key={row.latest?.id ?? row.student.id} row={row} dueAt={d.assignment.dueAt} onPrev={idx > 0 ? () => go(idx - 1) : undefined} onNext={idx < rows.length - 1 ? () => go(idx + 1) : undefined} /> : <Empty title="No one has handed this in yet" />}
+              {row ? <ReviewPane key={row.latest?.id ?? row.student.id} row={row} dueAt={d.assignment.dueAt} onRemind={perms?.message ? () => setReminding([row.student]) : undefined} onPrev={idx > 0 ? () => go(idx - 1) : undefined} onNext={idx < rows.length - 1 ? () => go(idx + 1) : undefined} /> : <Empty title="No one has handed this in yet" />}
             </div>
           </>
         )}
       </Async>
+      {reminding && data.data && <RemindDialog assignment={data.data.assignment} students={reminding} onClose={() => setReminding(null)} />}
     </>
   );
 }
 
+const REMINDER = 'Hi {name}, I noticed you haven’t handed in “{assignment}” yet. It was due {due}. Is everything okay? If you need more time or any help, just reply here and let me know.';
+
+function RemindDialog({ assignment, students, onClose }: { assignment: Assignment; students: { id: string; name: string }[]; onClose: () => void }) {
+  const toast = useToast();
+  const [text, setText] = useState(REMINDER);
+  const [busy, setBusy] = useState(false);
+  const first = students[0]?.name.split(' ')[0] ?? 'there';
+  const preview = text.replaceAll('{name}', first).replaceAll('{assignment}', assignment.title).replaceAll('{due}', formatWhen(assignment.dueAt));
+  const send = async () => {
+    setBusy(true);
+    try { const n = await desk.remind(assignment.id, students.map((x) => x.id), text); toast(`Reminder sent to ${n === 1 ? students[0].name : `${n} students`}`); onClose(); }
+    catch (e) { toast(userMessage(e), 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} title={students.length === 1 ? `Remind ${students[0].name}` : `Remind ${students.length} students`}>
+      <div className="space-y-4">
+        <p className="text-sm text-stone">Sent as a private message from you{students.length > 1 ? ', one to each student' : ''}, with a notification. They can reply straight back.</p>
+        {students.length > 1 && <p className="text-sm"><span className="text-stone">To: </span>{students.map((x) => x.name).join(', ')}</p>}
+        <Field label="Message" id="remind-text" hint="{name}, {assignment} and {due} are filled in for each student."><textarea id="remind-text" className="input min-h-32" value={text} onChange={(e) => setText(e.target.value)} /></Field>
+        <div className="rounded-md border border-line bg-ivory/60 p-3 text-sm"><p className="text-xs font-semibold uppercase tracking-wider text-stone">Preview for {first}</p><p className="mt-1 whitespace-pre-line">{preview}</p></div>
+        <div className="flex justify-end gap-2"><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary press" onClick={send} disabled={busy || !text.trim()}>{busy ? <Spinner /> : <BellRing className="h-4 w-4" />} Send reminder{students.length > 1 ? 's' : ''}</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+type ReviewData = Awaited<ReturnType<typeof desk.review>>;
+function GroupsPanel({ assignmentId, groups, rows }: { assignmentId: string; groups: ReviewData['groups']; rows: ReviewData['rows'] }) {
+  const { perms } = useAcademySession();
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [size, setSize] = useState(3);
+  const [busy, setBusy] = useState(false);
+  const name = (id: string) => rows.find((r) => r.student.id === id)?.student.name ?? 'Student';
+  const unplaced = rows.filter((r) => !r.group).length;
+  const auto = async () => { setBusy(true); try { await desk.autoGroups(assignmentId, size); toast('Groups made. Each group has its own chat now.'); } catch (e) { toast(userMessage(e), 'error'); } finally { setBusy(false); } };
+  return (
+    <Card className="mt-5 p-5" data-tour="groups">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="flex items-center gap-2 font-serif text-xl"><Users className="h-5 w-5 text-accent" /> Groups</p>
+        {perms?.lessons && (
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-sm text-stone" htmlFor="g-size">Groups of<select id="g-size" className="input w-auto py-1.5 text-sm" value={size} onChange={(e) => setSize(Number(e.target.value))}>{[2, 3, 4, 5, 6].map((n) => <option key={n}>{n}</option>)}</select></label>
+            <button className="btn btn-outline btn-sm press" onClick={auto} disabled={busy}>{busy && <Spinner />} {groups.length ? 'Shuffle into new groups' : 'Make groups for me'}</button>
+            <button className="btn btn-primary btn-sm press" onClick={() => setEditing(true)}>{groups.length ? 'Edit groups' : 'Choose groups myself'}</button>
+          </div>
+        )}
+      </div>
+      {groups.length ? (
+        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {groups.map((g) => (
+            <li key={g.id} className="rounded-md border border-line p-3">
+              <p className="font-medium">{g.name}</p>
+              <p className="mt-1 text-sm text-stone">{g.memberIds.map(name).join(', ')}</p>
+              <Link to={`/desk/messages?c=${encodeURIComponent(g.channel)}`} className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-accent-strong underline underline-offset-2"><MessagesSquare className="h-4 w-4" /> Group chat</Link>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="mt-3 text-sm text-stone">No groups yet. Students can’t hand in group work until they’re in a group.</p>}
+      {groups.length > 0 && unplaced > 0 && <p className="mt-3 text-sm text-warn">{unplaced} student{unplaced === 1 ? ' isn’t' : 's aren’t'} in a group yet.</p>}
+      {editing && <GroupEditor assignmentId={assignmentId} groups={groups} rows={rows} onClose={() => setEditing(false)} />}
+    </Card>
+  );
+}
+
+function GroupEditor({ assignmentId, groups, rows, onClose }: { assignmentId: string; groups: ReviewData['groups']; rows: ReviewData['rows']; onClose: () => void }) {
+  const toast = useToast();
+  const [list, setList] = useState(() => (groups.length ? groups.map((g) => ({ id: g.id as string | undefined, name: g.name })) : [{ id: undefined, name: 'Group A' }, { id: undefined, name: 'Group B' }]));
+  const [pick, setPick] = useState<Record<string, number>>(() => Object.fromEntries(rows.map((r) => [r.student.id, groups.findIndex((g) => g.memberIds.includes(r.student.id))])));
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { await desk.saveGroups(assignmentId, list.map((g, i) => ({ id: g.id, name: g.name, memberIds: rows.filter((r) => pick[r.student.id] === i).map((r) => r.student.id) }))); toast('Groups saved'); onClose(); }
+    catch (e) { toast(userMessage(e), 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} title="Choose groups" size="lg">
+      <div className="space-y-5">
+        <div>
+          <p className="field-label">Group names</p>
+          <ul className="space-y-2">{list.map((g, i) => (
+            <li key={i} className="flex gap-2"><input className="input" value={g.name} onChange={(e) => setList(list.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} aria-label={`Group ${i + 1} name`} />{list.length > 1 && <button className="btn btn-ghost btn-sm text-danger" onClick={() => { setList(list.filter((_, j) => j !== i)); setPick(Object.fromEntries(Object.entries(pick).map(([k, v]) => [k, v === i ? -1 : v > i ? v - 1 : v]))); }} aria-label={`Remove ${g.name}`}><Trash2 className="h-4 w-4" /></button>}</li>
+          ))}</ul>
+          <button className="btn btn-ghost btn-sm mt-2" onClick={() => setList([...list, { id: undefined, name: `Group ${String.fromCharCode(65 + list.length)}` }])}><Plus className="h-4 w-4" /> Add a group</button>
+        </div>
+        <div>
+          <p className="field-label">Who’s in which group</p>
+          <ul className="divide-y divide-line rounded-md border border-line">{rows.map((r) => (
+            <li key={r.student.id} className="flex items-center gap-3 px-3 py-2">
+              <Avatar name={r.student.name} size="h-7 w-7" /><span className="min-w-0 flex-1 truncate text-sm">{r.student.name}</span>
+              <label className="sr-only" htmlFor={`gp-${r.student.id}`}>Group for {r.student.name}</label>
+              <select id={`gp-${r.student.id}`} className="input w-auto py-1.5 text-sm" value={pick[r.student.id] ?? -1} onChange={(e) => setPick({ ...pick, [r.student.id]: Number(e.target.value) })}>
+                <option value={-1}>Not in a group</option>{list.map((g, i) => <option key={i} value={i}>{g.name || `Group ${i + 1}`}</option>)}
+              </select>
+            </li>
+          ))}</ul>
+        </div>
+        <div className="flex justify-end gap-2"><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary press" onClick={save} disabled={busy}>{busy && <Spinner />} Save groups</button></div>
+      </div>
+    </Modal>
+  );
+}
+
 type Row = Awaited<ReturnType<typeof desk.review>>['rows'][number];
-function ReviewPane({ row, dueAt, onPrev, onNext }: { row: Row; dueAt: string; onPrev?: () => void; onNext?: () => void }) {
+function ReviewPane({ row, dueAt, onPrev, onNext, onRemind }: { row: Row; dueAt: string; onPrev?: () => void; onNext?: () => void; onRemind?: () => void }) {
   const { perms } = useAcademySession();
   const toast = useToast();
   const s = row.latest;
@@ -297,7 +408,7 @@ function ReviewPane({ row, dueAt, onPrev, onNext }: { row: Row; dueAt: string; o
     <div className="min-w-0 space-y-4">
       <Card className="p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="flex items-center gap-3"><Avatar name={row.student.name} /><span><span className="block font-medium">{row.student.name}</span><span className="text-xs text-stone">{s ? `Version ${s.version} of ${row.versions} · ${formatWhen(s.submittedAt)}` : 'Not handed in'}</span></span></p>
+          <p className="flex items-center gap-3"><Avatar name={row.student.name} /><span><span className="block font-medium">{row.student.name}</span><span className="text-xs text-stone">{row.group ? `${row.group.name} · ` : ''}{s ? `Version ${s.version} of ${row.versions} · ${formatWhen(s.submittedAt)}${row.group && row.handedInBy ? ` · handed in by ${row.handedInBy}` : ''}` : 'Not handed in'}</span></span></p>
           <div className="flex items-center gap-2">{s && s.submittedAt > dueAt && <Pill tone="warn">Late</Pill>}{s && <Pill tone={SUB_LABEL[s.status].tone}>{SUB_LABEL[s.status].label}</Pill>}<button className="btn btn-ghost btn-sm" onClick={onPrev} disabled={!onPrev} aria-label="Previous student"><ChevronLeft className="h-4 w-4" /></button><button className="btn btn-ghost btn-sm" onClick={onNext} disabled={!onNext} aria-label="Next student"><ChevronRight className="h-4 w-4" /></button></div>
         </div>
         {s ? (
@@ -306,7 +417,12 @@ function ReviewPane({ row, dueAt, onPrev, onNext }: { row: Row; dueAt: string; o
             {s.fileMediaId && (fileUrl.data ? <a href={fileUrl.data} target="_blank" rel="noopener" className="flex items-center gap-2 rounded-md border border-line bg-ivory/60 p-3 text-accent-strong hover:border-accent/40"><FileUp className="h-4 w-4" />{s.fileName ?? 'Open file'}</a> : <p className="text-sm text-stone">{s.fileName}</p>)}
             {s.text && <div className="max-h-96 overflow-y-auto whitespace-pre-line rounded-md border border-line bg-ivory/60 p-4 leading-relaxed">{s.text}</div>}
           </div>
-        ) : <p className="mt-4 text-sm text-stone">Nothing to review yet.</p>}
+        ) : (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed border-line p-4">
+            <p className="text-sm text-stone">{new Date(dueAt) < new Date() ? 'Past the deadline and nothing handed in yet.' : 'Nothing handed in yet.'}</p>
+            {onRemind && <button className="btn btn-outline btn-sm press" onClick={onRemind}><BellRing className="h-4 w-4" /> Send a reminder</button>}
+          </div>
+        )}
       </Card>
       {s && perms?.review && (
         <Card className="space-y-4 p-5" data-tour="feedback-box">
@@ -468,13 +584,13 @@ function Inbox({ cohortId }: { cohortId: string }) {
             <nav aria-label="Conversations" className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:block md:max-h-[70vh] md:space-y-1 md:overflow-y-auto md:px-0">
               {items.map((c) => (
                 <button key={c.id} onClick={() => setParams({ c: c.id })} aria-current={active?.id === c.id} className={`press flex w-56 shrink-0 items-center gap-3 rounded-lg border px-3 py-2.5 text-left md:w-full ${active?.id === c.id ? 'border-accent bg-accent/[0.06]' : 'border-line bg-paper md:border-transparent md:bg-transparent hover:bg-ink/[0.04]'}`}>
-                  {c.kind === 'class' ? <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-obsidian text-copper"><Users className="h-4 w-4" /></span> : <Avatar name={c.label} />}
+                  {c.kind === 'class' ? <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-obsidian text-copper"><Users className="h-4 w-4" /></span> : c.kind === 'group' ? <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent/10 text-accent-strong"><Users className="h-4 w-4" /></span> : <Avatar name={c.label} />}
                   <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{c.label}</span><span className="block truncate text-xs text-stone">{c.last ? c.last.body : 'No messages yet'}</span></span>
                   {c.unread > 0 && <span className="rounded-full bg-copper px-1.5 text-[0.7rem] font-bold text-obsidian">{c.unread}</span>}
                 </button>
               ))}
             </nav>
-            {active ? <ChatThread key={active.id} channel={active.id} title={active.label} privateNote={active.kind === 'dm'} /> : <Empty title="No conversations yet" />}
+            {active ? <ChatThread key={active.id} channel={active.id} title={active.label} privateNote={active.kind !== 'class'} /> : <Empty title="No conversations yet" />}
           </div>
         )}
       </Async>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, CalendarClock, CheckCircle2, ClipboardList, ExternalLink, FileUp, Link2, Type, Upload, X, MessageSquareQuote, History, Users, MessageSquare,
-  Pin, Search, Send, PenLine, Plus, Trash2, Sparkles, BookMarked, ChevronLeft, ChevronRight, Minus, Lock, CheckCheck, Mail,
+  Pin, Search, Send, PenLine, Plus, Trash2, Sparkles, BookMarked, ChevronLeft, ChevronRight, Minus, Lock, CheckCheck, Mail, UsersRound,
 } from 'lucide-react';
 import { learn, chat, writing, media } from '@/features/academy/api';
 import { useAcademy, useAcademySession, Async, PageTitle, Card, Empty, Pill, Field, Spinner, When, Avatar, LockedNotice, SectionHeading } from '@/features/academy/ui';
@@ -33,11 +33,11 @@ export function AssignmentsPage() {
           if (!shown.length) return <Empty icon={CheckCheck} title={filter === 'open' ? 'Nothing to do right now' : 'Nothing handed in yet'} />;
           return (
             <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 motion-stagger" data-tour="assign-list">
-              {shown.map(({ assignment: a, week, state, latest }) => (
+              {shown.map(({ assignment: a, week, state, latest, group }) => (
                 <li key={a.id}>
                   <Link to={`/learn/assignments/${a.id}`} className="lift flex h-full flex-col rounded-lg border border-line bg-paper p-5">
                     <div className="flex items-start justify-between gap-3"><p className="font-serif text-lg leading-snug">{a.title}</p><Pill tone={STATE_LABEL[state].tone}>{STATE_LABEL[state].label}</Pill></div>
-                    <p className="mt-1 text-xs text-stone">{week ? `Week ${week.index}` : 'Course'}{a.shareWithClass ? ' · shared with the class' : ''}{a.requiredForCertificate ? ' · needed for your certificate' : ''}</p>
+                    <p className="mt-1 text-xs text-stone">{week ? `Week ${week.index}` : 'Course'}{a.groupWork ? ` · group work${group ? ` (${group.name})` : ''}` : ''}{a.shareWithClass ? ' · shared with the class' : ''}{a.requiredForCertificate ? ' · needed for your certificate' : ''}</p>
                     <p className={`mt-auto flex items-center gap-1.5 pt-4 text-sm ${state === 'overdue' ? 'text-danger' : 'text-stone'}`}><CalendarClock className="h-4 w-4" /> Due {formatWhen(a.dueAt)} · {relative(a.dueAt)}</p>
                     {latest?.feedback && <p className="mt-1 flex items-center gap-1.5 text-sm text-accent-strong"><MessageSquareQuote className="h-4 w-4" /> Feedback from Esther</p>}
                   </Link>
@@ -70,6 +70,15 @@ export function AssignmentDetail() {
                   <p className={`mt-1 flex items-center gap-1.5 text-sm ${d.state === 'overdue' ? 'font-medium text-danger' : 'text-stone'}`}><CalendarClock className="h-4 w-4" /> Due {formatWhen(d.assignment.dueAt)} ({relative(d.assignment.dueAt)})</p>
                 </div>
                 <Card className="p-5"><div className="prose-lesson" dangerouslySetInnerHTML={{ __html: sanitizeLessonHtml(d.assignment.instructionsHtml) }} /></Card>
+                {d.assignment.groupWork && (d.group ? (
+                  <Card className="flex flex-wrap items-center gap-4 border-copper/40 bg-copper/[0.06] p-5" data-tour="my-group">
+                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-copper/20 text-[#6B5310]"><UsersRound className="h-5 w-5" /></span>
+                    <div className="min-w-0 flex-1"><p className="font-medium">You’re in {d.group.name}</p><p className="text-sm text-stone">With {d.group.members.join(', ')}. One of you hands in for the whole group.</p></div>
+                    <Link to={`/learn/messages?c=${encodeURIComponent(d.group.channel)}`} className="btn btn-primary btn-sm press"><MessageSquare className="h-4 w-4" /> Group chat</Link>
+                  </Card>
+                ) : (
+                  <Card className="p-5 text-sm text-stone"><UsersRound className="mr-1 inline h-4 w-4" /> This is group work. Esther will put you in a group soon, and your group chat will appear in Messages.</Card>
+                ))}
                 {latest?.feedback && (
                   <Card className="border-accent/30 bg-accent/[0.03] p-5 motion-fade-up" data-tour="feedback">
                     <p className="flex items-center gap-2 font-medium text-accent-strong"><MessageSquareQuote className="h-5 w-5" /> Feedback from {d.feedbackBy(latest.feedback.by)}</p>
@@ -77,7 +86,7 @@ export function AssignmentDetail() {
                     <p className="mt-3 text-xs text-stone"><When at={latest.feedback.at} /></p>
                   </Card>
                 )}
-                {canSubmit ? <SubmitForm assignment={d.assignment} resubmit={!!latest} /> : !d.cohortOpen ? (
+                {canSubmit && (!d.assignment.groupWork || d.group) ? <SubmitForm assignment={d.assignment} resubmit={!!latest} /> : !d.cohortOpen ? (
                   <Card className="p-5 text-sm text-stone"><Lock className="mr-1 inline h-4 w-4" /> Your cohort isn’t open, so work can’t be handed in right now.</Card>
                 ) : null}
                 {d.gallery.length > 0 && (
@@ -104,7 +113,7 @@ export function AssignmentDetail() {
                       {d.history.map((s) => (
                         <li key={s.id} className="rounded-md border border-line p-3 text-sm">
                           <div className="flex items-center justify-between gap-2"><span className="font-medium">Version {s.version}</span><Pill tone={STATE_LABEL[s.status === 'submitted' ? 'submitted' : s.status].tone}>{STATE_LABEL[s.status === 'submitted' ? 'submitted' : s.status].label}</Pill></div>
-                          <p className="mt-1 text-xs text-stone">Received {formatWhen(s.submittedAt)}{s.submittedAt > d.assignment.dueAt ? ' · after the deadline' : ''}</p>
+                          <p className="mt-1 text-xs text-stone">{d.group && s.by ? `${s.by} · ` : ''}Received {formatWhen(s.submittedAt)}{s.submittedAt > d.assignment.dueAt ? ' · after the deadline' : ''}</p>
                           {s.link && <a href={s.link} target="_blank" rel="noopener noreferrer" className="mt-1 block truncate text-accent-strong underline">{s.link}</a>}
                           {s.fileMediaId && <FileLink mediaId={s.fileMediaId} name={s.fileName} />}
                           {s.text && <p className="mt-1 line-clamp-3 text-stone">{s.text}</p>}
@@ -303,13 +312,13 @@ export function ThreadPage() {
 // ---------------------------------------------------------------- Messages
 export function MessagesPage({ deskChannels }: { deskChannels?: { id: string; label: string; unread: number }[] }) {
   const [params, setParams] = useSearchParams();
-  const channels = useAcademy(() => (deskChannels ? Promise.resolve(deskChannels.map((c) => ({ ...c, kind: c.id.startsWith('dm') ? 'dm' as const : 'class' as const }))) : learn.channels()), [deskChannels]);
+  const channels = useAcademy(async (): Promise<{ id: string; label: string; unread: number; kind: 'class' | 'dm' | 'group'; sub?: string }[]> => (deskChannels ? deskChannels.map((c) => ({ ...c, kind: c.id.startsWith('dm') ? 'dm' as const : c.id.startsWith('group') ? 'group' as const : 'class' as const })) : learn.channels()), [deskChannels]);
   const wanted = params.get('c');
   const list = channels.data ?? [];
   const active = list.find((c) => c.id === wanted || (wanted === 'dm' && c.kind === 'dm')) ?? list[0];
   return (
     <>
-      {!deskChannels && <PageTitle eyebrow="Messages" title="Talk to your class and Esther" intro="The class chat is for everyone in your cohort. Messages to Esther are private." />}
+      {!deskChannels && <PageTitle eyebrow="Messages" title="Talk to your class and Esther" intro="The class chat is for everyone in your cohort. Group chats are just for your group, and messages to Esther are private." />}
       <PageTour id="learn-messages" />
       <Async state={channels} empty={(l) => (l.length ? null : <Empty icon={Mail} title="Messages open when you join a cohort" />)}>
         {() => (
@@ -317,13 +326,13 @@ export function MessagesPage({ deskChannels }: { deskChannels?: { id: string; la
             <nav aria-label="Conversations" className="scrollbar-none flex gap-2 overflow-x-auto md:flex-col md:overflow-visible" data-tour="channels">
               {list.map((c) => (
                 <button key={c.id} onClick={() => setParams({ c: c.id })} aria-current={active?.id === c.id} className={`press flex shrink-0 items-center gap-3 rounded-lg border px-3 py-2.5 text-left ${active?.id === c.id ? 'border-accent bg-accent/[0.06]' : 'border-line bg-paper hover:border-accent/40'}`}>
-                  {c.kind === 'class' ? <Users className="h-5 w-5 text-accent" /> : <Mail className="h-5 w-5 text-accent" />}
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.label}</span>
+                  {c.kind === 'dm' ? <Mail className="h-5 w-5 text-accent" /> : c.kind === 'group' ? <UsersRound className="h-5 w-5 text-copper" /> : <Users className="h-5 w-5 text-accent" />}
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{c.label}</span>{c.sub && <span className="block truncate text-xs text-stone">{c.sub}</span>}</span>
                   {c.unread > 0 && <span className="rounded-full bg-copper px-1.5 text-[0.7rem] font-bold text-obsidian">{c.unread}</span>}
                 </button>
               ))}
             </nav>
-            {active && <ChatThread key={active.id} channel={active.id} title={active.label} privateNote={active.kind === 'dm'} />}
+            {active && <ChatThread key={active.id} channel={active.id} title={active.sub ? `${active.label} · ${active.sub}` : active.label} privateNote={active.kind !== 'class'} />}
           </div>
         )}
       </Async>

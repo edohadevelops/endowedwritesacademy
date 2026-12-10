@@ -44,6 +44,12 @@ function StudentLayout() {
   const channels = useAcademy(() => learn.channels().catch(() => []));
   const msgUnread = (channels.data ?? []).reduce((s, c) => s + c.unread, 0);
   useEffect(() => setMore(false), [pathname]);
+  // Deadline reminders: checked when the academy opens, then hourly while it stays open.
+  useEffect(() => {
+    void learn.checkReminders().catch(() => 0);
+    const t = setInterval(() => { void learn.checkReminders().catch(() => 0); }, 60 * 60_000);
+    return () => clearInterval(t);
+  }, []);
   useEffect(() => {
     if (!more) return;
     const k = (e: KeyboardEvent) => e.key === 'Escape' && setMore(false);

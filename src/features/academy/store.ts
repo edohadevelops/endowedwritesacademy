@@ -6,7 +6,7 @@ import { publish, onRemoteChange } from './realtime';
 import { notify } from '@/lib/data/events';
 import type {
   Person, Programme, Cohort, Week, Lesson, MediaItem, Workbook, Assignment, Submission, Enrolment, Payment, Progress,
-  Note, Thread, Reply, ChatMessage, ChatRead, Announcement, Notification, Prompt, Draft, Certificate, FocusSession,
+  Note, Thread, Reply, ChatMessage, ChatRead, Group, Announcement, Notification, Prompt, Draft, Certificate, FocusSession,
   SiteContent, AuditEvent,
 } from './types';
 
@@ -31,6 +31,7 @@ export interface AcademyCollections {
   replies: Reply[];
   chat: ChatMessage[];
   chatReads: ChatRead[];
+  groups: Group[];
   announcements: Announcement[];
   notifications: Notification[];
   prompts: Prompt[];

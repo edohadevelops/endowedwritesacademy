@@ -206,4 +206,58 @@ describe('academy (practice mode)', () => {
     expect(ctx).not.toBeNull();
     expect(changes).toBe(0);
   });
+
+  it('group work: one hand-in covers the group, group chat is private to members, feedback reaches everyone', async () => {
+    await session.practiceAs('owner');
+    const cohortId = 'cohort-current';
+    const a = await desk.saveAssignment({ cohortId, title: 'Brand campaign (group)', dueAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), groupWork: true });
+    const rows = await desk.students(cohortId);
+    const tolu = rows.find((r) => r.person.email === 'student@practice.academy')!.person;
+    const others = rows.filter((r) => r.person.id !== tolu.id && r.enrolment?.status === 'active').map((r) => r.person);
+    await desk.saveGroups(a.id, [{ name: 'Group A', memberIds: [tolu.id, others[0].id] }, { name: 'Group B', memberIds: [others[1].id, others[2].id] }]);
+    await expect(desk.saveGroups(a.id, [{ name: 'X', memberIds: [tolu.id] }, { name: 'Y', memberIds: [tolu.id] }])).rejects.toThrow(/one group/);
+
+    await session.practiceAs('student');
+    const ch = (await learn.channels()).find((c) => c.kind === 'group')!;
+    expect(ch.label).toBe('Group A');
+    expect((await chat.messages(ch.id)).length).toBe(1); // welcome message
+    await learn.submit(a.id, { link: 'https://docs.google.com/document/d/group-a' });
+
+    // A teammate sees it as handed in; someone in another group does not.
+    const groups = await aread('groups');
+    const groupB = groups.find((g) => g.name === 'Group B')!;
+    const outsiderChannel = `group:${cohortId}:${groupB.id}`;
+    await expect(chat.messages(outsiderChannel)).rejects.toThrow();
+
+    await session.practiceAs('owner');
+    const review = await desk.review(a.id);
+    const teammate = review.rows.find((r) => r.student.id === others[0].id)!;
+    expect(teammate.latest?.link).toContain('group-a');
+    expect(teammate.group?.name).toBe('Group A');
+    expect(review.rows.find((r) => r.student.id === others[1].id)!.latest).toBeNull();
+    await desk.giveFeedback(teammate.latest!.id, { html: '<p>Great teamwork.</p>', status: 'complete' });
+    const notes = await aread('notifications');
+    expect(notes.some((n) => n.personId === others[0].id && n.kind === 'feedback')).toBe(true);
+    expect(notes.some((n) => n.personId === tolu.id && n.kind === 'feedback')).toBe(true);
+    const list = await desk.assignments(cohortId);
+    expect(list.find((x) => x.assignment.id === a.id)!.handedIn).toBe(2);
+  });
+
+  it('reminders: Esther can nudge students; automatic reminders are sent once', async () => {
+    await session.practiceAs('owner');
+    const cohortId = 'cohort-current';
+    const a = await desk.saveAssignment({ cohortId, title: 'Caption practice', dueAt: new Date(Date.now() + 6 * 3_600_000).toISOString() });
+    const tolu = (await desk.students(cohortId)).find((r) => r.person.email === 'student@practice.academy')!.person;
+    const n = await desk.remind(a.id, [tolu.id], 'Hi {name}, I noticed “{assignment}” isn’t in yet. Let me know if you need anything.');
+    expect(n).toBe(1);
+    await session.practiceAs('student');
+    const dm = (await learn.channels()).find((c) => c.kind === 'dm')!;
+    const msgs = await chat.messages(dm.id);
+    expect(msgs.at(-1)!.message.body).toBe('Hi Tolu, I noticed “Caption practice” isn’t in yet. Let me know if you need anything.');
+    const first = await learn.checkReminders();
+    expect(first).toBeGreaterThan(0);
+    expect(await learn.checkReminders()).toBe(0);
+    const mine = (await aread('notifications')).filter((x) => x.personId === tolu.id && x.id.startsWith(`rem:${a.id}`));
+    expect(mine).toHaveLength(1);
+  });
 });

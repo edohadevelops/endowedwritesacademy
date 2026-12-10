@@ -163,3 +163,13 @@ export function minutesLabel(sec: number): string {
 export function wordCount(text: string): number { return (text.trim().match(/\S+/g) ?? []).length; }
 export function dmChannel(cohortId: string, studentId: string) { return `dm:${cohortId}:${studentId}`; }
 export function classChannel(cohortId: string) { return `class:${cohortId}`; }
+export function groupChannel(cohortId: string, groupId: string) { return `group:${cohortId}:${groupId}`; }
+
+/**
+ * The submissions that count for one student: their own, plus any handed in by a
+ * group they belong to. Every "has this person handed in?" check goes through here.
+ */
+export function submissionsFor<S extends { studentId: string; groupId?: string | null }>(studentId: string, subs: S[], groups: { id: string; memberIds: string[] }[]): S[] {
+  const mine = new Set(groups.filter((g) => g.memberIds.includes(studentId)).map((g) => g.id));
+  return subs.filter((s) => (s.groupId ? mine.has(s.groupId) : s.studentId === studentId));
+}

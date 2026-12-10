@@ -330,6 +330,45 @@ test('live chat: Esther and a student in two tabs see messages instantly, both w
   await student.close();
 });
 
+test('group work and reminders: Esther makes groups, each gets a chat; reminders reach students', async ({ page }) => {
+  await fresh(page);
+  await signInAs(page, 'owner@practice.academy');
+  await page.waitForURL(/\/desk$/);
+  await page.goto('/desk/review');
+  await page.getByRole('button', { name: 'New assignment' }).click();
+  await page.getByLabel('Title').fill('Brand campaign');
+  await page.getByLabel('Due').fill('2030-01-15T13:00');
+  await page.getByRole('switch', { name: 'Group work' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Assignment saved')).toBeVisible();
+  await page.getByRole('link', { name: 'Brand campaign' }).click();
+  await expect(page.getByText('No groups yet')).toBeVisible();
+  await page.getByLabel('Groups of').selectOption('3');
+  await page.getByRole('button', { name: 'Make groups for me' }).click();
+  await expect(page.getByText('Groups made. Each group has its own chat now.')).toBeVisible();
+  await expect(page.locator('[data-tour="groups"] li')).toHaveCount(2);
+
+  // Remind everyone who hasn't handed in, with a preview of the message.
+  await page.getByRole('button', { name: /Remind \d+ who haven’t handed in/ }).click();
+  await expect(page.getByRole('dialog').getByText('Preview for')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: /Send reminders/ }).click();
+  await expect(page.getByText(/Reminder sent to \d+ students/)).toBeVisible();
+
+  // The student sees their group, its chat with a welcome, and the reminder from Esther.
+  await page.getByRole('button', { name: 'Sign out' }).first().click({ force: true }).catch(() => {});
+  await signInAs(page, 'student@practice.academy');
+  await page.waitForURL(/\/learn$/);
+  await page.goto('/learn/assignments');
+  await page.getByRole('tab', { name: 'All' }).click();
+  await page.getByRole('link', { name: /Brand campaign/ }).click();
+  await expect(page.getByText(/You’re in Group [AB]/)).toBeVisible();
+  await page.getByRole('link', { name: 'Group chat' }).click();
+  await expect(page.getByText(/This is your group chat for “Brand campaign”/)).toBeVisible();
+  await expect(page.getByTestId('live-status')).toHaveText('Live');
+  await page.getByRole('button', { name: /Message Esther/ }).click();
+  await expect(page.getByText(/I noticed you haven’t handed in “Brand campaign” yet/)).toBeVisible();
+});
+
 test('assistant only sees what Esther allows; students cannot open the desk', async ({ page }) => {
   await fresh(page);
   await signInAs(page, 'assistant@practice.academy');

@@ -8,12 +8,12 @@ import { aread, aupdate, putBlob, getBlob, deleteBlob, resetPractice } from './s
 import { ensureAcademySeeded, DEFAULT_PREFS, PRACTICE_ACCOUNTS } from './seed';
 import {
   lessonAccess, accessState, weekReleaseAt, currentWeekIndex, isLessonComplete, certificateEligibility, latestSubmission,
-  assignmentState, classChannel, dmChannel, cohortPhase, wordCount,
+  assignmentState, classChannel, dmChannel, groupChannel, submissionsFor, cohortPhase, wordCount, formatWhen,
 } from './rules';
 import type {
   Person, PublicPerson, Role, StaffRole, Cohort, Week, Lesson, Assignment, Submission, Enrolment, Payment, Progress, Note,
   Thread, Announcement, NotificationKind, Prompt, Draft, Certificate, SiteContent,
-  MediaItem, Workbook, Preferences, Bookmark, ID, Programme,
+  MediaItem, Workbook, Preferences, Bookmark, ID, Programme, Group,
 } from './types';
 
 const SESSION_KEY = 'endowed.academy.session';
@@ -415,9 +415,10 @@ export const learn = {
     const progress = (await aread('progress')).filter((p) => p.studentId === ctx.me.id);
     const recent = [...progress].sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt))[0];
     const resume = all.find((l) => l.lesson.id === recent?.lessonId && l.open && !l.complete) ?? open.find((l) => !l.complete) ?? null;
-    const [assignments, subs, ann, prompts] = await Promise.all([aread('assignments'), aread('submissions'), aread('announcements'), aread('prompts')]);
+    const [assignments, allSubs, ann, prompts, groups] = await Promise.all([aread('assignments'), aread('submissions'), aread('announcements'), aread('prompts'), aread('groups')]);
+    const subs = submissionsFor(ctx.me.id, allSubs, groups);
     const mine = assignments.filter((a) => a.cohortId === ctx.cohort.id).map((a) => {
-      const latest = latestSubmission(subs.filter((s) => s.assignmentId === a.id && s.studentId === ctx.me.id));
+      const latest = latestSubmission(subs.filter((s) => s.assignmentId === a.id));
       return { assignment: a, latest: latest ?? null, state: assignmentState(a, latest) };
     });
     const weekNow = currentWeekIndex(ctx.cohort);
@@ -517,6 +518,33 @@ export const learn = {
     const pos = (await aread('readingPositions')).find((p) => p.studentId === me.id) ?? null;
     return { book: locked ? { ...book, chapters: [] } : book, position: pos, locked };
   },
+  /**
+   * Automatic deadline reminders: one the day before something is due, one once
+   * it is overdue. Each is created once (fixed ids), so calling this often is safe.
+   * Practice mode runs it when a student opens the academy; in live mode a
+   * scheduled job runs it hourly and also sends email.
+   */
+  async checkReminders(): Promise<number> {
+    const ctx = await studentContext();
+    if (!ctx || accessState(ctx.enrolment, ctx.cohort) !== 'active' || !ctx.me.preferences.notify.deadlines) return 0;
+    const [assignments, subs, groups, existing] = await Promise.all([aread('assignments'), aread('submissions'), aread('groups'), aread('notifications')]);
+    const mine = submissionsFor(ctx.me.id, subs, groups);
+    const now = Date.now();
+    const have = new Set(existing.filter((n) => n.personId === ctx.me.id).map((n) => n.id));
+    const due: { id: string; title: string; body: string; link: string }[] = [];
+    for (const a of assignments.filter((x) => x.cohortId === ctx.cohort.id)) {
+      if (mine.some((x) => x.assignmentId === a.id)) continue;
+      const left = new Date(a.dueAt).getTime() - now;
+      const link = `/learn/assignments/${a.id}`;
+      if (left < 0 && left > -14 * 86_400_000) due.push({ id: `rem:${a.id}:${ctx.me.id}:overdue`, title: `“${a.title}” is overdue`, body: 'It’s not too late. Hand it in when you can, or message Esther if you need help.', link });
+      else if (left >= 0 && left <= 86_400_000) due.push({ id: `rem:${a.id}:${ctx.me.id}:soon`, title: `“${a.title}” is due ${formatWhen(a.dueAt)}`, body: 'A quick reminder so it doesn’t sneak up on you.', link });
+    }
+    const fresh = due.filter((d) => !have.has(d.id));
+    if (!fresh.length) return 0;
+    await aupdate('notifications', (l) => ({ next: [...fresh.map((d) => ({ id: d.id, personId: ctx.me.id, kind: 'deadline' as const, title: d.title, body: d.body, link: d.link, createdAt: nowIso(), readAt: null })), ...l.filter((n) => !fresh.some((d) => d.id === n.id))].slice(0, 2000), result: undefined }));
+    return fresh.length;
+  },
+
   async saveReading(chapterId: string, scroll: number): Promise<void> {
     const me = await requirePerson();
     await aupdate('readingPositions', (l) => {
@@ -530,10 +558,12 @@ export const learn = {
   async assignments() {
     const ctx = await studentContext();
     if (!ctx) return [];
-    const [list, subs, weeks] = await Promise.all([aread('assignments'), aread('submissions'), aread('weeks')]);
+    const [list, allSubs, weeks, groups] = await Promise.all([aread('assignments'), aread('submissions'), aread('weeks'), aread('groups')]);
+    const subs = submissionsFor(ctx.me.id, allSubs, groups);
     return list.filter((a) => a.cohortId === ctx.cohort.id).sort((a, b) => a.dueAt.localeCompare(b.dueAt)).map((a) => {
-      const latest = latestSubmission(subs.filter((s) => s.assignmentId === a.id && s.studentId === ctx.me.id));
-      return { assignment: a, week: weeks.find((w) => w.id === a.weekId) ?? null, latest: latest ?? null, state: assignmentState(a, latest) };
+      const latest = latestSubmission(subs.filter((s) => s.assignmentId === a.id));
+      const group = a.groupWork ? groups.find((g) => g.assignmentId === a.id && g.memberIds.includes(ctx.me.id)) ?? null : null;
+      return { assignment: a, week: weeks.find((w) => w.id === a.weekId) ?? null, latest: latest ?? null, state: assignmentState(a, latest), group: group ? { id: group.id, name: group.name } : null };
     });
   },
 
@@ -542,19 +572,23 @@ export const learn = {
     if (!ctx) throw new AppError('forbidden', 'Enrol in a cohort to see assignments.');
     const a = (await aread('assignments')).find((x) => x.id === assignmentId && x.cohortId === ctx.cohort.id);
     if (!a) throw new AppError('not_found', 'That assignment doesn’t exist.');
-    const subs = await aread('submissions');
-    const history = subs.filter((s) => s.assignmentId === a.id && s.studentId === ctx.me.id).sort((x, y) => y.version - x.version)
-      .map((s) => ({ ...s, staffNote: '' }));
-    const people = await aread('people');
+    const [subs, groups, people] = await Promise.all([aread('submissions'), aread('groups'), aread('people')]);
+    const own = submissionsFor(ctx.me.id, subs, groups).filter((s) => s.assignmentId === a.id);
+    const ownIds = new Set(own.map((s) => s.id));
+    const history = own.sort((x, y) => y.version - x.version)
+      .map((s) => ({ ...s, staffNote: '', by: people.find((p) => p.id === s.studentId)?.name ?? '' }));
+    const myGroup = a.groupWork ? groups.find((g) => g.assignmentId === a.id && g.memberIds.includes(ctx.me.id)) ?? null : null;
+    const group = myGroup ? { id: myGroup.id, name: myGroup.name, channel: groupChannel(a.cohortId, myGroup.id), members: myGroup.memberIds.map((id) => people.find((p) => p.id === id)?.name ?? 'Classmate') } : null;
+    const keyOf = (s: Submission) => s.groupId ?? s.studentId;
     const gallery = a.shareWithClass
-      ? subs.filter((s) => s.assignmentId === a.id && s.studentId !== ctx.me.id).reduce<Submission[]>((acc, s) => {
-        const prev = acc.find((x) => x.studentId === s.studentId);
+      ? subs.filter((s) => s.assignmentId === a.id && !ownIds.has(s.id)).reduce<Submission[]>((acc, s) => {
+        const prev = acc.find((x) => keyOf(x) === keyOf(s));
         if (!prev) acc.push(s); else if (s.version > prev.version) acc[acc.indexOf(prev)] = s;
         return acc;
-      }, []).map((s) => ({ id: s.id, author: people.find((p) => p.id === s.studentId)?.name ?? 'Classmate', link: s.link, text: s.text, fileName: s.fileName, fileMediaId: s.fileMediaId, submittedAt: s.submittedAt }))
+      }, []).map((s) => ({ id: s.id, author: (s.groupId ? groups.find((g) => g.id === s.groupId)?.name : null) ?? people.find((p) => p.id === s.studentId)?.name ?? 'Classmate', link: s.link, text: s.text, fileName: s.fileName, fileMediaId: s.fileMediaId, submittedAt: s.submittedAt }))
       : [];
     const feedbackBy = (pid: string) => people.find((p) => p.id === pid)?.name ?? 'Tutor';
-    return { assignment: a, history, state: assignmentState(a, history[0]), gallery, feedbackBy, cohortOpen: accessState(ctx.enrolment, ctx.cohort) === 'active' };
+    return { assignment: a, history, state: assignmentState(a, history[0]), gallery, feedbackBy, group, cohortOpen: accessState(ctx.enrolment, ctx.cohort) === 'active' };
   },
 
   async submit(assignmentId: ID, input: { file?: File | null; link?: string; text?: string }): Promise<Submission> {
@@ -566,13 +600,17 @@ export const learn = {
     const text = input.text?.trim() || null;
     if (!input.file && !link && !text) throw new AppError('validation', 'Add a file, a link or your answer before handing in.');
     if (link && !/^https:\/\/[^\s]+$/i.test(link)) throw new AppError('validation', 'Paste a full link starting with https://', { link: 'Paste a full link starting with https://' });
-    const prev = (await aread('submissions')).filter((s) => s.assignmentId === a.id && s.studentId === ctx.me.id);
+    const groups = await aread('groups');
+    const group = a.groupWork ? groups.find((g) => g.assignmentId === a.id && g.memberIds.includes(ctx.me.id)) ?? null : null;
+    if (a.groupWork && !group) throw new AppError('conflict', 'This is group work and you haven’t been placed in a group yet. Message Esther and she’ll add you.');
+    const prev = submissionsFor(ctx.me.id, await aread('submissions'), groups).filter((s) => s.assignmentId === a.id);
     const latest = latestSubmission(prev);
     if (latest && latest.status === 'complete') throw new AppError('conflict', 'This assignment is already marked complete.');
     if (latest && !a.allowResubmit && latest.status !== 'needs_revision') throw new AppError('conflict', 'This assignment can only be handed in once.');
     const file = input.file ? await media.upload(input.file, 'submission') : null;
-    const sub: Submission = { id: newId(), assignmentId: a.id, studentId: ctx.me.id, version: (latest?.version ?? 0) + 1, fileMediaId: file?.id ?? null, fileName: file?.filename ?? null, link, text, submittedAt: nowIso(), status: 'submitted', feedback: null, staffNote: '' };
+    const sub: Submission = { id: newId(), assignmentId: a.id, studentId: ctx.me.id, version: (latest?.version ?? 0) + 1, fileMediaId: file?.id ?? null, fileName: file?.filename ?? null, link, text, submittedAt: nowIso(), status: 'submitted', feedback: null, staffNote: '', groupId: group?.id ?? null };
     await aupdate('submissions', (l) => ({ next: [...l, sub], result: undefined }));
+    if (group) await notifyPeople(group.memberIds.filter((id) => id !== ctx.me.id), 'deadline', `${ctx.me.name} handed in for ${group.name}`, `“${a.title}” is handed in for your whole group.`, `/learn/assignments/${a.id}`);
     const staff = (await aread('people')).filter((p) => p.role === 'owner' || p.role === 'assistant').map((p) => p.id);
     await notifyPeople(staff, 'community', `${ctx.me.name} handed in “${a.title}”`, 'Ready for your review.', `/desk/assignments/${a.id}`);
     return sub;
@@ -646,8 +684,11 @@ export const learn = {
     const me = await requirePerson();
     const ctx = await studentContext();
     if (!ctx) return [];
-    const [chat, reads] = await Promise.all([aread('chat'), aread('chatReads')]);
-    const list = [{ id: classChannel(ctx.cohort.id), label: 'Class chat', kind: 'class' as const }, { id: dmChannel(ctx.cohort.id, me.id), label: 'Message Esther', kind: 'dm' as const }];
+    const [chat, reads, groups, assignments] = await Promise.all([aread('chat'), aread('chatReads'), aread('groups'), aread('assignments')]);
+    const list: { id: string; label: string; kind: 'class' | 'dm' | 'group'; sub?: string }[] = [{ id: classChannel(ctx.cohort.id), label: 'Class chat', kind: 'class' }, { id: dmChannel(ctx.cohort.id, me.id), label: 'Message Esther', kind: 'dm' }];
+    for (const g of groups.filter((x) => x.cohortId === ctx.cohort.id && x.memberIds.includes(me.id))) {
+      list.push({ id: groupChannel(g.cohortId, g.id), label: g.name, kind: 'group', sub: assignments.find((a) => a.id === g.assignmentId)?.title ?? 'Group work' });
+    }
     return list.map((c) => {
       const last = reads.find((r) => r.personId === me.id && r.channel === c.id)?.lastReadAt ?? '';
       return { ...c, unread: chat.filter((m) => m.channel === c.id && !m.hidden && m.authorId !== me.id && m.createdAt > last).length };
@@ -671,6 +712,7 @@ async function canUseChannel(me: Person, channel: string): Promise<boolean> {
   const e = await activeEnrolment(me.id, cohortId);
   const cohort = (await aread('cohorts')).find((c) => c.id === cohortId);
   if (accessState(e, cohort) !== 'active' && accessState(e, cohort) !== 'expired') return false;
+  if (kind === 'group') return (await aread('groups')).some((g) => g.id === studentId && g.cohortId === cohortId && g.memberIds.includes(me.id));
   return kind === 'class' || (kind === 'dm' && studentId === me.id);
 }
 
@@ -706,6 +748,10 @@ export const chat = {
     if (!text) return;
     await rateLimit(me.id, 'chat', 30);
     await aupdate('chat', (l) => ({ next: [...l, { id: newId(), channel, authorId: me.id, body: text.slice(0, 4000), createdAt: nowIso(), hidden: false }], result: undefined }));
+    if (kind === 'group') {
+      const g = (await aread('groups')).find((x) => x.id === studentId);
+      if (g) await notifyPeople(g.memberIds.filter((id) => id !== me.id), 'message', `${g.name}: new message from ${me.name}`, text.slice(0, 80), `/learn/messages?c=${encodeURIComponent(channel)}`);
+    }
     if (kind === 'dm') {
       const to = isStaff(me.role) ? [studentId] : (await aread('people')).filter((p) => p.role === 'owner').map((p) => p.id);
       await notifyPeople(to, 'message', `New message from ${me.name}`, text.slice(0, 80), isStaff(me.role) ? '/learn/messages?c=dm' : `/desk/messages?c=${encodeURIComponent(channel)}`);
@@ -796,9 +842,9 @@ export const roadmap = {
     const ctx = await studentContext();
     if (!ctx) return null;
     const course = await courseFor(ctx);
-    const [assignments, subs, certs, site] = await Promise.all([aread('assignments'), aread('submissions'), aread('certificates'), aread('site')]);
+    const [assignments, subs, certs, site, groups] = await Promise.all([aread('assignments'), aread('submissions'), aread('certificates'), aread('site'), aread('groups')]);
     const myAssign = assignments.filter((a) => a.cohortId === ctx.cohort.id);
-    const mySubs = subs.filter((s) => s.studentId === ctx.me.id);
+    const mySubs = submissionsFor(ctx.me.id, subs, groups);
     const weeks = course.map((w) => {
       const done = w.lessons.filter((l) => l.complete).length;
       const work = myAssign.filter((a) => a.weekId === w.week.id).map((a) => ({ assignment: a, state: assignmentState(a, latestSubmission(mySubs.filter((s) => s.assignmentId === a.id))) }));
@@ -979,7 +1025,7 @@ export const desk = {
   // ---- students
   async students(cohortId?: ID): Promise<StudentRow[]> {
     await requirePerm('desk');
-    const [people, enrols, lessons, progress, assignments, subs] = await Promise.all([aread('people'), aread('enrolments'), aread('lessons'), aread('progress'), aread('assignments'), aread('submissions')]);
+    const [people, enrols, lessons, progress, assignments, subs, groups] = await Promise.all([aread('people'), aread('enrolments'), aread('lessons'), aread('progress'), aread('assignments'), aread('submissions'), aread('groups')]);
     const now = new Date();
     return people.filter((p) => p.role === 'student').map((p) => {
       const e = enrols.filter((x) => x.studentId === p.id && (!cohortId || x.cohortId === cohortId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
@@ -987,7 +1033,7 @@ export const desk = {
       const mine = progress.filter((x) => x.studentId === p.id);
       const completed = ls.filter((l) => isLessonComplete(mine.find((x) => x.lessonId === l.id), l)).length;
       const asg = assignments.filter((a) => a.cohortId === e?.cohortId);
-      const mySubs = subs.filter((s) => s.studentId === p.id);
+      const mySubs = submissionsFor(p.id, subs, groups);
       const handedIn = asg.filter((a) => mySubs.some((s) => s.assignmentId === a.id)).length;
       const overdue = asg.filter((a) => new Date(a.dueAt) < now && !mySubs.some((s) => s.assignmentId === a.id)).length;
       const lastActive = mine.map((x) => x.lastOpenedAt).sort().reverse()[0] ?? null;
@@ -1005,7 +1051,7 @@ export const desk = {
       person: toPublic(p), row: rows.find((r) => r.person.id === personId)!,
       enrolments: enrols.filter((e) => e.studentId === personId).map((e) => ({ enrolment: e, cohort: cohorts.find((c) => c.id === e.cohortId)!, enrolledBy: people.find((x) => x.id === e.enrolledBy)?.name ?? null })),
       payments: payments.filter((x) => x.studentId === personId),
-      submissions: subs.filter((s) => s.studentId === personId).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).map((s) => ({ submission: s, assignment: assignments.find((a) => a.id === s.assignmentId)! })),
+      submissions: submissionsFor(personId, subs, await aread('groups')).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).map((s) => ({ submission: s, assignment: assignments.find((a) => a.id === s.assignmentId)! })),
     };
   },
   /** Adds a student who paid directly. Recorded as a manual enrolment, never as an online payment. */
@@ -1043,13 +1089,14 @@ export const desk = {
   // ---- assignments and review
   async assignments(cohortId: ID) {
     await requirePerm('desk');
-    const [list, subs, weeks, enrols] = await Promise.all([aread('assignments'), aread('submissions'), aread('weeks'), aread('enrolments')]);
+    const [list, subs, weeks, enrols, groups] = await Promise.all([aread('assignments'), aread('submissions'), aread('weeks'), aread('enrolments'), aread('groups')]);
     const students = enrols.filter((e) => e.cohortId === cohortId && e.status === 'active').length;
     return list.filter((a) => a.cohortId === cohortId).sort((a, b) => a.dueAt.localeCompare(b.dueAt)).map((a) => {
       const latest = new Map<string, Submission>();
-      subs.filter((s) => s.assignmentId === a.id).forEach((s) => { const p = latest.get(s.studentId); if (!p || s.version > p.version) latest.set(s.studentId, s); });
+      subs.filter((s) => s.assignmentId === a.id).forEach((s) => { const k = s.groupId ?? s.studentId; const p = latest.get(k); if (!p || s.version > p.version) latest.set(k, s); });
       const ls = [...latest.values()];
-      return { assignment: a, week: weeks.find((w) => w.id === a.weekId) ?? null, handedIn: ls.length, toReview: ls.filter((s) => s.status === 'submitted').length, complete: ls.filter((s) => s.status === 'complete').length, students };
+      const covered = new Set(ls.flatMap((s) => (s.groupId ? groups.find((g) => g.id === s.groupId)?.memberIds ?? [] : [s.studentId])));
+      return { assignment: a, week: weeks.find((w) => w.id === a.weekId) ?? null, handedIn: covered.size, toReview: ls.filter((s) => s.status === 'submitted').length, complete: ls.filter((s) => s.status === 'complete').length, students };
     });
   },
   async saveAssignment(input: Partial<Assignment> & { cohortId: ID; title: string; dueAt: string }): Promise<Assignment> {
@@ -1061,7 +1108,7 @@ export const desk = {
     if (Object.keys(fields).length) throw new AppError('validation', 'Check the highlighted fields.', fields);
     const saved = await aupdate('assignments', (l) => {
       if (input.id) { const i = l.findIndex((a) => a.id === input.id); l[i] = { ...l[i], ...input, title: input.title.trim() }; return { next: l, result: l[i] }; }
-      const a: Assignment = { id: newId(), cohortId: input.cohortId, weekId: input.weekId ?? null, title: input.title.trim(), instructionsHtml: input.instructionsHtml ?? '', dueAt: input.dueAt, acceptFile: input.acceptFile ?? true, acceptLink: input.acceptLink ?? true, acceptText: input.acceptText ?? true, shareWithClass: input.shareWithClass ?? false, allowResubmit: input.allowResubmit ?? true, requiredForCertificate: input.requiredForCertificate ?? true, createdAt: nowIso() };
+      const a: Assignment = { id: newId(), cohortId: input.cohortId, weekId: input.weekId ?? null, title: input.title.trim(), instructionsHtml: input.instructionsHtml ?? '', dueAt: input.dueAt, acceptFile: input.acceptFile ?? true, acceptLink: input.acceptLink ?? true, acceptText: input.acceptText ?? true, shareWithClass: input.shareWithClass ?? false, allowResubmit: input.allowResubmit ?? true, requiredForCertificate: input.requiredForCertificate ?? true, groupWork: input.groupWork ?? false, createdAt: nowIso() };
       return { next: [...l, a], result: a };
     });
     await audit(me.id, input.id ? 'updated assignment' : 'created assignment', saved.title);
@@ -1077,16 +1124,81 @@ export const desk = {
     await requirePerm('desk');
     const a = (await aread('assignments')).find((x) => x.id === assignmentId);
     if (!a) throw new AppError('not_found', 'That assignment doesn’t exist.');
-    const [subs, people, enrols] = await Promise.all([aread('submissions'), aread('people'), aread('enrolments')]);
+    const [subs, people, enrols, groups] = await Promise.all([aread('submissions'), aread('people'), aread('enrolments'), aread('groups')]);
     const students = enrols.filter((e) => e.cohortId === a.cohortId && e.status === 'active').map((e) => people.find((p) => p.id === e.studentId)!).filter(Boolean);
+    const myGroups = groups.filter((g) => g.assignmentId === a.id);
     return {
       assignment: a,
+      groups: myGroups.map((g) => ({ ...g, channel: groupChannel(a.cohortId, g.id) })),
       rows: students.map((p) => {
-        const mine = subs.filter((s) => s.assignmentId === a.id && s.studentId === p.id).sort((x, y) => y.version - x.version);
-        return { student: toPublic(p), latest: mine[0] ?? null, versions: mine.length };
+        const mine = submissionsFor(p.id, subs, groups).filter((s) => s.assignmentId === a.id).sort((x, y) => y.version - x.version);
+        const g = myGroups.find((x) => x.memberIds.includes(p.id));
+        return { student: toPublic(p), latest: mine[0] ?? null, versions: mine.length, group: g ? { id: g.id, name: g.name } : null, handedInBy: mine[0] ? people.find((x) => x.id === mine[0].studentId)?.name ?? null : null };
       }).sort((x, y) => (x.latest?.status === 'submitted' ? 0 : 1) - (y.latest?.status === 'submitted' ? 0 : 1) || (x.latest?.submittedAt ?? 'z').localeCompare(y.latest?.submittedAt ?? 'z')),
     };
   },
+  // ---- group work
+  /** Replaces the groups for one group assignment. Each group gets its own chat. */
+  async saveGroups(assignmentId: ID, input: { id?: ID; name: string; memberIds: ID[] }[]): Promise<void> {
+    const me = await requirePerm('lessons');
+    const a = (await aread('assignments')).find((x) => x.id === assignmentId);
+    if (!a) throw new AppError('not_found', 'That assignment doesn’t exist.');
+    const seen = new Set<ID>();
+    for (const g of input) {
+      if (!g.name.trim()) throw new AppError('validation', 'Every group needs a name.');
+      for (const m of g.memberIds) { if (seen.has(m)) throw new AppError('validation', 'A student can only be in one group for this assignment.'); seen.add(m); }
+    }
+    const people = await aread('people');
+    const created: Group[] = [];
+    await aupdate('groups', (l) => {
+      const others = l.filter((g) => g.assignmentId !== assignmentId);
+      const mine = input.filter((g) => g.memberIds.length).map((g) => {
+        const old = l.find((x) => x.id === g.id && x.assignmentId === assignmentId);
+        const rec: Group = { id: old?.id ?? newId(), cohortId: a.cohortId, assignmentId, name: g.name.trim().slice(0, 60), memberIds: [...g.memberIds], createdAt: old?.createdAt ?? nowIso() };
+        if (!old) created.push(rec);
+        return rec;
+      });
+      return { next: [...others, ...mine], result: undefined };
+    });
+    // Open each new group's chat with a short welcome so it isn't empty.
+    if (created.length) {
+      await aupdate('chat', (l) => ({ next: [...l, ...created.map((g) => ({ id: newId(), channel: groupChannel(a.cohortId, g.id), authorId: me.id, body: `Welcome, ${g.memberIds.map((id) => people.find((p) => p.id === id)?.name.split(' ')[0] ?? 'friend').join(', ')}! This is your group chat for “${a.title}”. Use it to plan and share ideas. One of you hands in for the whole group.`, createdAt: nowIso(), hidden: false }))], result: undefined }));
+      for (const g of created) await notifyPeople(g.memberIds, 'message', `You’re in ${g.name}`, `Group work: “${a.title}”. Your group chat is open.`, `/learn/messages?c=${encodeURIComponent(groupChannel(a.cohortId, g.id))}`);
+    }
+    await audit(me.id, 'arranged groups for', a.title);
+  },
+  /** Splits the cohort's active students into random groups of about `size`. */
+  async autoGroups(assignmentId: ID, size: number): Promise<void> {
+    await requirePerm('lessons');
+    const a = (await aread('assignments')).find((x) => x.id === assignmentId);
+    if (!a) throw new AppError('not_found', 'That assignment doesn’t exist.');
+    const ids = (await aread('enrolments')).filter((e) => e.cohortId === a.cohortId && e.status === 'active').map((e) => e.studentId);
+    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    const n = Math.max(1, Math.round(ids.length / Math.max(2, size)));
+    const groups = Array.from({ length: n }, (_, i) => ({ name: `Group ${String.fromCharCode(65 + i)}`, memberIds: [] as ID[] }));
+    ids.forEach((id, i) => groups[i % n].memberIds.push(id));
+    await desk.saveGroups(assignmentId, groups);
+  },
+
+  // ---- reminders
+  /** Sends a private message (and a notification) to each student who hasn't handed in. */
+  async remind(assignmentId: ID, studentIds: ID[], template: string): Promise<number> {
+    const me = await requirePerm('message');
+    const a = (await aread('assignments')).find((x) => x.id === assignmentId);
+    if (!a) throw new AppError('not_found', 'That assignment doesn’t exist.');
+    if (!template.trim()) throw new AppError('validation', 'Write the reminder first.');
+    const people = await aread('people');
+    const msgs = studentIds.map((sid) => {
+      const p = people.find((x) => x.id === sid);
+      const body = template.replaceAll('{name}', p?.name.split(' ')[0] ?? 'there').replaceAll('{assignment}', a.title).replaceAll('{due}', formatWhen(a.dueAt)).trim();
+      return { id: newId(), channel: dmChannel(a.cohortId, sid), authorId: me.id, body: body.slice(0, 4000), createdAt: nowIso(), hidden: false };
+    });
+    await aupdate('chat', (l) => ({ next: [...l, ...msgs], result: undefined }));
+    for (const sid of studentIds) await notifyPeople([sid], 'deadline', `Reminder: “${a.title}”`, `A message from ${me.name.replace(/\s*\(.*\)/, '')}`, '/learn/messages?c=dm');
+    await audit(me.id, `sent ${studentIds.length} reminder${studentIds.length === 1 ? '' : 's'} for`, a.title);
+    return studentIds.length;
+  },
+
   async giveFeedback(submissionId: ID, input: { html: string; status: 'complete' | 'needs_revision' | 'submitted'; staffNote?: string }): Promise<void> {
     const me = await requirePerm('review');
     const s = await aupdate('submissions', (l) => {
@@ -1096,7 +1208,8 @@ export const desk = {
       return { next: l, result: l[i] };
     });
     const a = (await aread('assignments')).find((x) => x.id === s.assignmentId)!;
-    if (input.html.trim()) await notifyPeople([s.studentId], 'feedback', `Feedback on “${a.title}”`, input.status === 'needs_revision' ? 'A small revision was requested.' : input.status === 'complete' ? 'Marked complete.' : 'New feedback.', `/learn/assignments/${a.id}`);
+    const fbGroup = s.groupId ? (await aread('groups')).find((g) => g.id === s.groupId) : null;
+    if (input.html.trim()) await notifyPeople(fbGroup ? fbGroup.memberIds : [s.studentId], 'feedback', `Feedback on “${a.title}”`, input.status === 'needs_revision' ? 'A small revision was requested.' : input.status === 'complete' ? 'Marked complete.' : 'New feedback.', `/learn/assignments/${a.id}`);
     await audit(me.id, `reviewed (${input.status})`, a.title);
   },
 
@@ -1172,9 +1285,11 @@ export const desk = {
     const last = (ch: string) => msgs.filter((m) => m.channel === ch && !m.hidden).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
     const unread = (ch: string) => { const r = reads.find((x) => x.personId === me.id && x.channel === ch)?.lastReadAt ?? ''; return msgs.filter((m) => m.channel === ch && !m.hidden && m.authorId !== me.id && m.createdAt > r).length; };
     const cls = classChannel(cohortId);
+    const [groups, assignments] = await Promise.all([aread('groups'), aread('assignments')]);
+    const groupChats = groups.filter((g) => g.cohortId === cohortId).map((g) => { const ch = groupChannel(cohortId, g.id); return { id: ch, label: `${g.name} · ${assignments.find((a) => a.id === g.assignmentId)?.title ?? 'Group work'}`, kind: 'group' as const, last: last(ch), unread: unread(ch) }; });
     const dms = studentIds.map((sid) => ({ id: dmChannel(cohortId, sid), label: people.find((p) => p.id === sid)?.name ?? 'Student', kind: 'dm' as const, last: last(dmChannel(cohortId, sid)), unread: unread(dmChannel(cohortId, sid)) }))
       .sort((a, b) => (b.last?.createdAt ?? '').localeCompare(a.last?.createdAt ?? ''));
-    return [{ id: cls, label: 'Class chat', kind: 'class' as const, last: last(cls), unread: unread(cls) }, ...dms];
+    return [{ id: cls, label: 'Class chat', kind: 'class' as const, last: last(cls), unread: unread(cls) }, ...groupChats, ...dms];
   },
 
   // ---- workbook
@@ -1189,10 +1304,10 @@ export const desk = {
   // ---- certificates
   async certificates(cohortId: ID) {
     await requirePerm('desk');
-    const [enrols, people, lessons, progress, assignments, subs, certs] = await Promise.all([aread('enrolments'), aread('people'), aread('lessons'), aread('progress'), aread('assignments'), aread('submissions'), aread('certificates')]);
+    const [enrols, people, lessons, progress, assignments, subs, certs, groups] = await Promise.all([aread('enrolments'), aread('people'), aread('lessons'), aread('progress'), aread('assignments'), aread('submissions'), aread('certificates'), aread('groups')]);
     return enrols.filter((e) => e.cohortId === cohortId && e.status === 'active').map((e) => {
       const p = people.find((x) => x.id === e.studentId)!;
-      const elig = certificateEligibility({ lessons: lessons.filter((l) => l.cohortId === cohortId), progress: progress.filter((x) => x.studentId === p.id), assignments: assignments.filter((a) => a.cohortId === cohortId), submissions: subs.filter((s) => s.studentId === p.id) });
+      const elig = certificateEligibility({ lessons: lessons.filter((l) => l.cohortId === cohortId), progress: progress.filter((x) => x.studentId === p.id), assignments: assignments.filter((a) => a.cohortId === cohortId), submissions: submissionsFor(p.id, subs, groups) });
       return { student: toPublic(p), eligibility: elig, certificate: certs.find((c) => c.studentId === p.id && c.cohortId === cohortId) ?? null };
     }).sort((a, b) => Number(b.eligibility.eligible) - Number(a.eligibility.eligible) || a.student.name.localeCompare(b.student.name));
   },
