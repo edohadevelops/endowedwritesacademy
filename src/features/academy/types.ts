@@ -258,3 +258,37 @@ export interface SiteContent {
 }
 
 export interface AuditEvent { id: ID; at: ISO; actorId: ID; action: string; target: string }
+
+/**
+ * One entry in Esther's answer library. Built from her own replies (and FAQs).
+ * Students never see suggestions; only staff do, and staff decide what is sent.
+ */
+export interface AnswerEntry {
+  id: ID;
+  question: string;
+  answer: string;
+  topic: string;
+  /** Times staff used this suggestion (as is or edited). */
+  uses: number;
+  /** Times staff saw it suggested and dismissed it as wrong. */
+  dismissals: number;
+  /** How many separate student questions this entry has matched or been saved from. */
+  askedCount: number;
+  createdBy: ID;
+  createdAt: ISO;
+  updatedAt: ISO;
+}
+
+/** A live class on Google Meet, Zoom or similar. Esther pastes the link; nobody signs in here. */
+export interface LiveSession {
+  id: ID;
+  cohortId: ID;
+  title: string;
+  description: string;
+  startsAt: ISO;
+  durationMin: number;
+  joinUrl: string;
+  recordingUrl: string | null;
+  createdBy: ID;
+  createdAt: ISO;
+}

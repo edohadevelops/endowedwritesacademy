@@ -260,4 +260,68 @@ describe('academy (practice mode)', () => {
     const mine = (await aread('notifications')).filter((x) => x.personId === tolu.id && x.id.startsWith(`rem:${a.id}`));
     expect(mine).toHaveLength(1);
   });
+
+  it('answer library: suggests Esther’s past answers to staff only, and learns from her choices', async () => {
+    await session.practiceAs('owner');
+    const cohortId = 'cohort-current';
+    const tolu = (await desk.students(cohortId)).find((r) => r.person.email === 'student@practice.academy')!.person;
+    const dm = `dm:${cohortId}:${tolu.id}`;
+    await desk.saveAnswer({ question: 'I paid but my lessons are still locked', answer: 'Sorry about that! Payments can take a few minutes to confirm. Sign out and back in; if it’s still locked after 30 minutes, send me your payment reference.' });
+
+    await session.practiceAs('student');
+    await chat.send(dm, 'Good morning ma, I have transferred the money but the course still dey locked. Please help');
+    await expect(desk.suggest(dm)).rejects.toThrow(); // students can never see suggestions
+
+    await session.practiceAs('owner');
+    const s1 = await desk.suggest(dm);
+    expect(s1.question).toContain('transferred');
+    expect(s1.matches[0]?.answer).toContain('payment reference');
+    await desk.rateSuggestion(s1.matches[0].id, 'used');
+    await chat.send(dm, s1.matches[0].answer);
+    expect((await desk.suggest(dm)).question).toBeNull(); // answered, nothing waiting
+
+    // A new kind of question gets saved from Esther's reply, and duplicates are only counted.
+    await session.practiceAs('student');
+    await chat.send(dm, 'How do I change the email on my account?');
+    await session.practiceAs('owner');
+    expect(await desk.learnAnswer('How do I change the email on my account?', 'Go to Settings, then Profile, and change your email there. You will sign in with the new one.')).toBe('added');
+    expect(await desk.learnAnswer('how can I change my account email', 'Settings, then Profile. You can change it there anytime.')).toBe('counted');
+    expect(await desk.learnAnswer('thanks', 'You’re welcome, Tolu!')).toBe('skipped');
+    const lib = await desk.answers();
+    expect(lib.find((a) => a.question.startsWith('How do I change the email'))!.askedCount).toBe(2);
+    expect(lib.find((a) => a.question.startsWith('I paid'))!.uses).toBe(1);
+  });
+
+  it('live sessions: validated links, students notified, reminder before start', async () => {
+    await session.practiceAs('owner');
+    await expect(desk.saveSession({ cohortId: 'cohort-current', title: 'Q&A', description: '', startsAt: new Date(Date.now() + 3_600_000).toISOString(), durationMin: 60, joinUrl: 'meet.google.com/abc' })).rejects.toThrow(/Check/);
+    await desk.saveSession({ cohortId: 'cohort-current', title: 'Week 4 Q&A', description: 'Bring questions', startsAt: new Date(Date.now() + 3_600_000).toISOString(), durationMin: 60, joinUrl: 'https://meet.google.com/abc-defg-hij' });
+    await session.practiceAs('student');
+    const list = await learn.sessions();
+    expect(list.map((x) => x.title)).toContain('Week 4 Q&A');
+    const me = await session.me();
+    const notes = (await aread('notifications')).filter((n) => n.personId === me!.id);
+    expect(notes.some((n) => n.title === 'Live session: Week 4 Q&A')).toBe(true);
+    await learn.checkReminders();
+    expect((await aread('notifications')).some((n) => n.personId === me!.id && n.title === 'Live soon: Week 4 Q&A')).toBe(true);
+  });
+
+  it('cohort report: a topic is only recurring when several different students raise it', async () => {
+    await session.practiceAs('owner');
+    const cohortId = 'cohort-current';
+    const rows = (await desk.students(cohortId)).filter((r) => r.enrolment?.status === 'active');
+    // Three different students ask about data; one student asks about payments three times.
+    await aupdate('chat', (l) => ({ next: [
+      ...l,
+      ...rows.slice(0, 3).map((r, i) => ({ id: `q-data-${i}`, channel: `dm:${cohortId}:${r.person.id}`, authorId: r.person.id, body: 'The video uses too much data, is there an audio version?', createdAt: new Date().toISOString(), hidden: false })),
+      ...[0, 1, 2].map((i) => ({ id: `q-pay-${i}`, channel: `dm:${cohortId}:${rows[4].person.id}`, authorId: rows[4].person.id, body: `Did my payment go through? (${i})`, createdAt: new Date().toISOString(), hidden: false })),
+    ], result: undefined }));
+    const r = await desk.report(cohortId);
+    expect(r.recurringAt).toBe(3);
+    expect(r.questions.topics.find((t) => t.key === 'data')!.status).toBe('recurring');
+    expect(r.questions.topics.find((t) => t.key === 'payment')!.status).toBe('one-off');
+    expect(r.weekly.length).toBeGreaterThan(0);
+    expect(r.assignments.length).toBeGreaterThan(0);
+    expect(r.questions.unanswered).toBeGreaterThan(0);
+  });
 });

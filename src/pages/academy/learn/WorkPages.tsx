@@ -4,7 +4,7 @@ import {
   ArrowLeft, CalendarClock, CheckCircle2, ClipboardList, ExternalLink, FileUp, Link2, Type, Upload, X, MessageSquareQuote, History, Users, MessageSquare,
   Pin, Search, Send, PenLine, Plus, Trash2, Sparkles, BookMarked, ChevronLeft, ChevronRight, Minus, Lock, CheckCheck, Mail, UsersRound,
 } from 'lucide-react';
-import { learn, chat, writing, media } from '@/features/academy/api';
+import { learn, chat, writing, media, desk } from '@/features/academy/api';
 import { useAcademy, useAcademySession, Async, PageTitle, Card, Empty, Pill, Field, Spinner, When, Avatar, LockedNotice, SectionHeading } from '@/features/academy/ui';
 import { formatWhen, relative, wordCount } from '@/features/academy/rules';
 import { onStatus, type RealtimeStatus } from '@/features/academy/realtime';
@@ -356,14 +356,28 @@ export function ChatThread({ channel, title, privateNote }: { channel: string; t
   const toast = useToast();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  // Staff only: suggested replies for the question a student is waiting on.
+  const helper = !!perms?.message && !channel.startsWith('class:');
+  const suggest = useAcademy(() => (helper ? desk.suggest(channel) : Promise.resolve({ question: null, matches: [] })), [channel, helper]);
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [saveToLibrary, setSaveToLibrary] = useState(true);
   const end = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [msgs.data?.length]);
+  const waitingOn = suggest.data?.question ?? null;
   const send = async (e: FormEvent) => {
     e.preventDefault(); if (!text.trim()) return;
     setBusy(true);
     const body = text; setText('');
-    try { await chat.send(channel, body); } catch (err) { setText(body); toast(userMessage(err), 'error'); } finally { setBusy(false); }
+    try {
+      await chat.send(channel, body);
+      if (helper && saveToLibrary && waitingOn) { const r = await desk.learnAnswer(waitingOn, body); if (r === 'added') toast('Reply saved to your answer library'); }
+      setHidden([]);
+    } catch (err) { setText(body); toast(userMessage(err), 'error'); } finally { setBusy(false); }
   };
+  const use = (m: { id: string; answer: string }) => { setText(m.answer); void desk.rateSuggestion(m.id, 'used'); setSaveToLibrary(false); input.current?.focus(); };
+  const dismiss = (id: string) => { setHidden((h) => [...h, id]); void desk.rateSuggestion(id, 'dismissed'); };
+  const shown = (suggest.data?.matches ?? []).filter((m) => !hidden.includes(m.id));
   return (
     <Card className="flex h-[70vh] min-h-[26rem] flex-col overflow-hidden" data-tour="chat">
       <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3"><p className="min-w-0 truncate font-medium">{title}</p><span className="flex shrink-0 items-center gap-3 text-xs text-stone">{privateNote && <span>Private</span>}<LiveDot /></span></div>
@@ -390,9 +404,29 @@ export function ChatThread({ channel, title, privateNote }: { channel: string; t
         </Async>
         <div ref={end} />
       </div>
+      {helper && shown.length > 0 && (
+        <div className="motion-fade border-t border-line bg-accent/[0.04] px-3 py-2.5" data-testid="suggestions" aria-label="Suggested replies">
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-accent-strong"><Sparkles className="h-3.5 w-3.5" /> Answers you’ve given to similar questions <span className="font-normal text-stone">· only you see these</span></p>
+          <ul className="mt-2 space-y-1.5">
+            {shown.map((m) => (
+              <li key={m.id} className="flex items-start gap-2 rounded-md border border-line bg-paper p-2.5 text-sm">
+                <span className="min-w-0 flex-1"><span className="line-clamp-2">{m.answer}</span><span className="mt-0.5 block text-xs text-stone">For “{m.question.slice(0, 70)}{m.question.length > 70 ? '…' : ''}”{m.confidence === 'high' ? ' · close match' : ''}</span></span>
+                <button type="button" className="btn btn-outline btn-sm shrink-0" onClick={() => use(m)}>Use</button>
+                <button type="button" className="shrink-0 rounded p-1.5 text-stone hover:bg-ink/5 hover:text-ink" onClick={() => dismiss(m.id)} aria-label="Not a good match" data-tip="Not a good match. It will be suggested less."><X className="h-4 w-4" /></button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {helper && waitingOn && (
+        <label className="flex items-center gap-2 border-t border-line bg-paper px-3 pt-2 text-xs text-stone">
+          <input type="checkbox" checked={saveToLibrary} onChange={(e) => setSaveToLibrary(e.target.checked)} className="h-3.5 w-3.5 accent-[rgb(var(--accent))]" />
+          Save my reply to the answer library, so it can be suggested next time
+        </label>
+      )}
       <form onSubmit={send} className="flex items-end gap-2 border-t border-line bg-paper p-3">
         <label htmlFor={`msg-${channel}`} className="sr-only">Message</label>
-        <textarea id={`msg-${channel}`} rows={1} className="input max-h-32 min-h-[2.6rem] flex-1 resize-none" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement).requestSubmit(); } }} placeholder="Write a message" />
+        <textarea ref={input} id={`msg-${channel}`} rows={1} className="input max-h-32 min-h-[2.6rem] flex-1 resize-none" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement).requestSubmit(); } }} placeholder="Write a message" />
         <button className="btn btn-primary press h-[2.6rem] w-11 px-0" disabled={busy || !text.trim()} aria-label="Send"><Send className="h-4 w-4" /></button>
       </form>
     </Card>

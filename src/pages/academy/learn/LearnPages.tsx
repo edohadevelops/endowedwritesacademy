@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { NextLiveCard } from './LivePages';
 import { ArrowRight, PlayCircle, CheckCircle2, Lock, Clock, Sparkles, Megaphone, MessageSquareQuote, CalendarClock, Headphones, Bell, Moon, Award, Check, ChevronRight, PenLine, Target, Download, ShieldCheck, NotebookPen, Bookmark } from 'lucide-react';
 import { learn, inbox, catalog, session, roadmap, enrol, isPractice } from '@/features/academy/api';
 import { useAcademy, useAcademySession, Async, PageTitle, Card, SectionHeading, Empty, Pill, ProgressBar, Ring, When, Field, Spinner, LockedNotice } from '@/features/academy/ui';
@@ -65,6 +66,8 @@ export function LearnHome() {
               <p className="text-sm text-stone">{h.cohort.name} · {h.state === 'upcoming' ? `starts ${formatDay(h.cohort.startDate)}` : `week ${Math.min(h.weekNow, h.totalWeeks)} of ${h.totalWeeks}`}</p>
               <h1 className="font-serif text-[2.2rem] font-medium leading-tight">{greeting()}, {first}.</h1>
             </div>
+
+            <NextLiveCard />
 
             {h.state === 'upcoming' ? (
               <Card className="on-dark overflow-hidden bg-obsidian p-7 text-ivory">

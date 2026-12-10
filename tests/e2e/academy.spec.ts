@@ -150,7 +150,8 @@ test('practice student: lesson, notes, completion, assignment, community, chat, 
   // Messages: class chat and a private note to Esther.
   await page.goto('/learn/messages');
   await page.getByRole('button', { name: /Message Esther/ }).click();
-  await page.getByLabel('Message').fill('Thank you for the feedback on week 2!');
+  await expect(page.locator('textarea[id^="msg-dm"]')).toBeVisible();
+  await page.locator('textarea[id^="msg-dm"]').fill('Thank you for the feedback on week 2!');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('Thank you for the feedback on week 2!')).toBeVisible();
 
@@ -323,8 +324,10 @@ test('live chat: Esther and a student in two tabs see messages instantly, both w
 
   // Class chat too.
   await student.getByRole('button', { name: /Class chat/ }).click();
+  await expect(student.locator('textarea[id^="msg-class"]')).toBeVisible();
   await page.getByRole('button', { name: /Class chat|class/i }).first().click();
-  await page.getByLabel('Message').fill('Live class starts in 10 minutes.');
+  await expect(page.locator('textarea[id^="msg-class"]')).toBeVisible();
+  await page.locator('textarea[id^="msg-class"]').fill('Live class starts in 10 minutes.');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(student.getByText('Live class starts in 10 minutes.')).toBeVisible({ timeout: 3000 });
   await student.close();
@@ -367,6 +370,69 @@ test('group work and reminders: Esther makes groups, each gets a chat; reminders
   await expect(page.getByTestId('live-status')).toHaveText('Live');
   await page.getByRole('button', { name: /Message Esther/ }).click();
   await expect(page.getByText(/I noticed you haven’t handed in “Brand campaign” yet/)).toBeVisible();
+});
+
+test('answer library, live sessions and cohort report', async ({ page, context }) => {
+  await fresh(page);
+  await signInAs(page, 'owner@practice.academy');
+  await page.waitForURL(/\/desk$/);
+
+  // Esther seeds the library from her FAQs, then adds one answer of her own.
+  await page.goto('/desk/answers');
+  await page.getByRole('button', { name: 'Add my FAQs' }).click();
+  await expect(page.getByText(/FAQ answers? added/)).toBeVisible();
+  await page.getByRole('button', { name: 'Add an answer' }).click();
+  await page.getByLabel('The question').fill('I paid but my lessons are still locked');
+  await page.getByLabel('Your answer').fill('Sorry about that! Payments can take a few minutes. Sign out and back in, and if it is still locked after 30 minutes, send me your payment reference.');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Answer saved')).toBeVisible();
+
+  // A student asks in their own words, in a second tab.
+  const student = await context.newPage();
+  student.on('pageerror', (e) => errors.push(e.message));
+  await signInAs(student, 'student@practice.academy');
+  await student.waitForURL(/\/learn$/);
+  await student.goto('/learn/messages');
+  await student.getByRole('button', { name: /Message Esther/ }).click();
+  await student.locator('textarea[id^="msg-dm"]').fill('Good morning ma, I have transferred the money but the course still dey locked. Please help');
+  await student.getByRole('button', { name: 'Send' }).click();
+  await expect(student.getByTestId('suggestions')).toHaveCount(0); // students never see suggestions
+
+  // Esther sees a matching answer, uses it, and sends it.
+  await page.goto('/desk/messages');
+  await page.getByRole('button', { name: /Tolu Adebayo/ }).click();
+  const sug = page.getByTestId('suggestions');
+  await expect(sug).toContainText('payment reference');
+  await sug.getByRole('button', { name: 'Use' }).first().click();
+  await expect(page.locator('textarea[id^="msg-dm"]')).toHaveValue(/payment reference/);
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(student.getByRole('list').getByText(/send me your payment reference/)).toBeVisible({ timeout: 3000 });
+  await expect(page.getByTestId('suggestions')).toHaveCount(0);
+
+  // Live session: scheduled with a pasted link, shows on the student's home page.
+  await page.goto('/desk/live');
+  await page.getByRole('button', { name: 'Schedule a session' }).click();
+  await page.getByLabel('Title').fill('Week 4 Q&A');
+  const soon = new Date(Date.now() + 10 * 60_000); soon.setMinutes(soon.getMinutes() - soon.getTimezoneOffset());
+  await page.getByLabel('Date and time').fill(soon.toISOString().slice(0, 16));
+  await page.getByLabel('Meeting link').fill('meet.google.com/abc');
+  await page.getByRole('button', { name: 'Schedule and tell the class' }).click();
+  await expect(page.locator('.field-error').first()).toBeVisible();
+  await page.getByLabel('Meeting link').fill('https://meet.google.com/abc-defg-hij');
+  await page.getByRole('button', { name: 'Schedule and tell the class' }).click();
+  await expect(page.getByText('Session scheduled. The class has been told.')).toBeVisible();
+  await student.goto('/learn');
+  await expect(student.getByTestId('next-live')).toContainText('Week 4 Q&A');
+  await expect(student.getByTestId('next-live').getByRole('link', { name: 'Join now' })).toHaveAttribute('href', 'https://meet.google.com/abc-defg-hij');
+  await student.goto('/learn/live');
+  await expect(student.getByRole('link', { name: 'Add to calendar' })).toBeVisible();
+
+  // Cohort report.
+  await page.goto('/desk/report');
+  await expect(page.getByTestId('report')).toBeVisible();
+  await expect(page.getByText('What students asked about')).toBeVisible();
+  await expect(page.getByText('Payments and fees').first()).toBeVisible();
+  await student.close();
 });
 
 test('assistant only sees what Esther allows; students cannot open the desk', async ({ page }) => {
@@ -443,6 +509,7 @@ test.describe('accessibility', () => {
 // Animations are switched off so contrast is measured on final colours, not mid-fade.
 test.use({ reducedMotion: 'reduce' });
 test('no serious axe violations on main screens', async ({ page }) => {
+  test.setTimeout(180_000);
   await fresh(page);
   const scan = async (path: string) => {
     await page.goto(path);
@@ -455,11 +522,11 @@ test('no serious axe violations on main screens', async ({ page }) => {
   for (const p of ['/', '/courses', '/about', '/faq', '/contact', '/login', '/register']) await scan(p);
   await signInAs(page, 'student@practice.academy');
   await page.waitForURL(/\/learn$/);
-  for (const p of ['/learn', '/learn/course', '/learn/assignments', '/learn/community', '/learn/messages', '/learn/writing', '/learn/workbook', '/learn/progress', '/learn/settings']) await scan(p);
+  for (const p of ['/learn', '/learn/course', '/learn/assignments', '/learn/community', '/learn/messages', '/learn/writing', '/learn/workbook', '/learn/progress', '/learn/settings', '/learn/live']) await scan(p);
   await page.evaluate(() => localStorage.clear());
   await fresh(page);
   await signInAs(page, 'owner@practice.academy');
   await page.waitForURL(/\/desk$/);
-  for (const p of ['/desk', '/desk/curriculum', '/desk/students', '/desk/review', '/desk/messages', '/desk/site', '/desk/team', '/desk/certificates']) await scan(p);
+  for (const p of ['/desk', '/desk/curriculum', '/desk/students', '/desk/review', '/desk/messages', '/desk/site', '/desk/team', '/desk/certificates', '/desk/answers', '/desk/live', '/desk/report']) await scan(p);
 });
 });

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, CalendarRange, BookOpenText, Users, ClipboardCheck, Megaphone, MessagesSquare, MessageCircle, BookMarked, Award, CreditCard,
-  UserCog, Globe, History, Menu as MenuIcon, X, LogOut, ExternalLink, PenLine, Sparkles,
+  UserCog, Globe, History, BookOpenCheck, Video, BarChart3, Menu as MenuIcon, X, LogOut, ExternalLink, PenLine, Sparkles,
 } from 'lucide-react';
 import { desk, type Permission } from '@/features/academy/api';
 import { useAcademy, useAcademySession, Loading, PracticeBanner, Avatar } from '@/features/academy/ui';
@@ -22,6 +22,8 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { to: '/desk/curriculum', label: 'Curriculum', icon: BookOpenText, perm: 'desk', tour: 'nav-curriculum' },
     { to: '/desk/review', label: 'Assignments', icon: ClipboardCheck, perm: 'desk', tour: 'nav-review' },
     { to: '/desk/messages', label: 'Messages', icon: MessageCircle, perm: 'message' },
+    { to: '/desk/answers', label: 'Answer library', icon: BookOpenCheck, perm: 'message', tour: 'nav-answers' },
+    { to: '/desk/live', label: 'Live sessions', icon: Video, perm: 'desk' },
     { to: '/desk/community', label: 'Community', icon: MessagesSquare, perm: 'moderate' },
     { to: '/desk/announcements', label: 'Announcements', icon: Megaphone, perm: 'announce' },
     { to: '/desk/prompts', label: 'Writing prompts', icon: PenLine, perm: 'announce' },
@@ -36,6 +38,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { to: '/desk/cohorts', label: 'Cohorts', icon: CalendarRange, perm: 'desk' },
     { to: '/desk/workbook', label: 'Workbook', icon: BookMarked, perm: 'desk' },
     { to: '/desk/site', label: 'Public pages', icon: Globe, perm: 'site', tour: 'nav-site' },
+    { to: '/desk/report', label: 'Cohort report', icon: BarChart3, perm: 'desk', tour: 'nav-report' },
     { to: '/desk/activity', label: 'Activity', icon: History, perm: 'desk' },
   ] },
 ];
@@ -109,7 +112,7 @@ export function DeskLayout() {
     <DeskCohort.Provider value={ctx}>
       <div className="min-h-screen bg-ivory lg:grid lg:grid-cols-[16.5rem_minmax(0,1fr)]">
         <a href="#desk-main" className="sr-only-focusable absolute left-4 top-3 z-[60] rounded bg-copper px-3 py-2 text-sm font-semibold text-obsidian">Skip to content</a>
-        <aside className="sticky top-0 hidden h-screen lg:block">{sidebar}</aside>
+        <aside className="sticky top-0 hidden h-screen lg:block print:hidden">{sidebar}</aside>
         {open && (
           <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Desk menu">
             <div className="absolute inset-0 bg-obsidian/60 motion-fade" onClick={() => setOpen(false)} />
@@ -117,8 +120,8 @@ export function DeskLayout() {
           </div>
         )}
         <div className="min-w-0">
-          <PracticeBanner compact />
-          <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-ivory/95 px-4 backdrop-blur md:px-8">
+          <div className="print:hidden"><PracticeBanner compact /></div>
+          <header className="sticky top-0 z-30 flex h-14 print:hidden items-center gap-3 border-b border-line bg-ivory/95 px-4 backdrop-blur md:px-8">
             <button className="rounded p-2 hover:bg-ink/5 lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><MenuIcon className="h-5 w-5" /></button>
             <div className="flex min-w-0 flex-1 items-center gap-2" data-tour="cohort-switch">
               <label htmlFor="desk-cohort" className="hidden text-sm text-stone sm:block">Cohort</label>

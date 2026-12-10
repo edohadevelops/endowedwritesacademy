@@ -177,6 +177,8 @@ export const TOURS: Record<TourId, { title: string; steps: TourStep[] }> = {
       { target: 'nav-curriculum', title: 'Build the course', body: 'Weeks, lessons, recordings, notes and links. Lessons open to students automatically each week.' },
       { target: 'nav-review', title: 'Give feedback', body: 'Read what students handed in and reply. They get a notification straight away.' },
       { target: 'nav-students', title: 'Your students', body: 'Progress for each person, and a button to add someone who paid you directly.' },
+      { target: 'nav-answers', title: 'Your answer library', body: 'When a student messages you, the desk suggests answers you’ve given to similar questions. Only you see them, and nothing is sent unless you send it.' },
+      { target: 'nav-report', title: 'Cohort report', body: 'What students struggled with, where they dropped off and how fast questions were answered. Print it or copy it to share.' },
       { target: 'nav-site', title: 'Your website', body: 'Change the words, photos and questions on the public pages yourself.' },
     ],
   },

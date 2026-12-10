@@ -82,6 +82,11 @@ const DeskPayments = lazy(() => DA().then((m) => ({ default: m.DeskPayments })))
 const DeskTeam = lazy(() => DA().then((m) => ({ default: m.DeskTeam })));
 const DeskSite = lazy(() => DA().then((m) => ({ default: m.DeskSite })));
 const DeskActivity = lazy(() => DA().then((m) => ({ default: m.DeskActivity })));
+const DI = () => import('@/pages/academy/desk/DeskInsights');
+const DeskAnswers = lazy(() => DI().then((m) => ({ default: m.DeskAnswers })));
+const DeskLive = lazy(() => DI().then((m) => ({ default: m.DeskLive })));
+const DeskReport = lazy(() => DI().then((m) => ({ default: m.DeskReport })));
+const LivePage = lazy(() => import('@/pages/academy/learn/LivePages').then((m) => ({ default: m.LivePage })));
 const MotionLab = import.meta.env.DEV ? lazy(() => import('@/pages/academy/dev/MotionLab')) : null;
 
 const load = (el: ReactNode) => (
@@ -149,6 +154,7 @@ const router = createBrowserRouter([
       { path: 'notifications', element: load(<NotificationsPage />) },
       { path: 'settings', element: load(<SettingsPage />) },
       { path: 'certificate', element: load(<CertificatePage />) },
+      { path: 'live', element: load(<LivePage />) },
       { path: '*', element: <Navigate to="/learn" replace /> },
     ],
   },
@@ -176,6 +182,9 @@ const router = createBrowserRouter([
       { path: 'team', element: load(<DeskTeam />) },
       { path: 'site', element: load(<DeskSite />) },
       { path: 'activity', element: load(<DeskActivity />) },
+      { path: 'answers', element: load(<DeskAnswers />) },
+      { path: 'live', element: load(<DeskLive />) },
+      { path: 'report', element: load(<DeskReport />) },
       { path: '*', element: <Navigate to="/desk" replace /> },
     ],
   },

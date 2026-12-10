@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
-import { Home, BookOpenCheck, ClipboardList, MessagesSquare, PenLine, Map, Bell, Settings, LogOut, MoreHorizontal, X, BookMarked, Mail, Megaphone, NotebookPen } from 'lucide-react';
+import { Home, BookOpenCheck, ClipboardList, MessagesSquare, PenLine, Map, Bell, Settings, LogOut, MoreHorizontal, X, BookMarked, Mail, Megaphone, NotebookPen, Video } from 'lucide-react';
 import { useAcademySession, useAcademy, PracticeBanner, Avatar } from '@/features/academy/ui';
 import { inbox, learn, isStaff, isPractice } from '@/features/academy/api';
 import { LogoMark } from '@/components/ui/Logo';
@@ -15,6 +15,7 @@ const MAIN = [
   { to: '/learn/messages', label: 'Messages', icon: Mail, end: false, tip: 'Class chat and private messages to Esther' },
 ];
 const MORE = [
+  { to: '/learn/live', label: 'Live classes', icon: Video, tip: 'Join live classes and watch recordings' },
   { to: '/learn/workbook', label: 'Workbook', icon: BookMarked, tip: 'Read the course workbook' },
   { to: '/learn/writing', label: 'Writing Lab', icon: PenLine, tip: 'Weekly prompts and your private drafts' },
   { to: '/learn/progress', label: 'My progress', icon: Map, tip: 'Your twelve-week roadmap' },

@@ -13,8 +13,9 @@ import {
 import type {
   Person, PublicPerson, Role, StaffRole, Cohort, Week, Lesson, Assignment, Submission, Enrolment, Payment, Progress, Note,
   Thread, Announcement, NotificationKind, Prompt, Draft, Certificate, SiteContent,
-  MediaItem, Workbook, Preferences, Bookmark, ID, Programme, Group,
+  MediaItem, Workbook, Preferences, Bookmark, ID, Programme, Group, AnswerEntry, LiveSession,
 } from './types';
+import { rank, topicOf, topicLabel, looksLikeQuestion, similarity, OTHER_TOPIC } from './matching';
 
 const SESSION_KEY = 'endowed.academy.session';
 const SESSION_TTL = 7 * 86_400_000;
@@ -539,10 +540,20 @@ export const learn = {
       if (left < 0 && left > -14 * 86_400_000) due.push({ id: `rem:${a.id}:${ctx.me.id}:overdue`, title: `“${a.title}” is overdue`, body: 'It’s not too late. Hand it in when you can, or message Esther if you need help.', link });
       else if (left >= 0 && left <= 86_400_000) due.push({ id: `rem:${a.id}:${ctx.me.id}:soon`, title: `“${a.title}” is due ${formatWhen(a.dueAt)}`, body: 'A quick reminder so it doesn’t sneak up on you.', link });
     }
+    for (const x of (await aread('sessions')).filter((y) => y.cohortId === ctx.cohort.id)) {
+      const left = new Date(x.startsAt).getTime() - now;
+      if (left > 0 && left <= 2 * 3_600_000) due.push({ id: `rem:live:${x.id}:${ctx.me.id}`, title: `Live soon: ${x.title}`, body: `Starts ${formatWhen(x.startsAt)}. The Join button opens 15 minutes before.`, link: '/learn/live' });
+    }
     const fresh = due.filter((d) => !have.has(d.id));
     if (!fresh.length) return 0;
     await aupdate('notifications', (l) => ({ next: [...fresh.map((d) => ({ id: d.id, personId: ctx.me.id, kind: 'deadline' as const, title: d.title, body: d.body, link: d.link, createdAt: nowIso(), readAt: null })), ...l.filter((n) => !fresh.some((d) => d.id === n.id))].slice(0, 2000), result: undefined }));
     return fresh.length;
+  },
+
+  async sessions() {
+    const ctx = await studentContext();
+    if (!ctx) return [];
+    return (await aread('sessions')).filter((x) => x.cohortId === ctx.cohort.id).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   },
 
   async saveReading(chapterId: string, scroll: number): Promise<void> {
@@ -1393,5 +1404,207 @@ export const desk = {
     await requirePerm('desk');
     const [list, people] = await Promise.all([aread('audit'), aread('people')]);
     return list.slice(0, 50).map((a) => ({ ...a, actor: people.find((p) => p.id === a.actorId)?.name ?? 'Someone' }));
+  },
+
+  // ---- answer library and reply suggestions (staff only; students never see these)
+  async answers(): Promise<(AnswerEntry & { topicLabel: string })[]> {
+    await requirePerm('message');
+    return (await aread('answers')).map((a) => ({ ...a, topicLabel: topicLabel(a.topic) })).sort((a, b) => b.askedCount - a.askedCount || b.uses - a.uses);
+  },
+  async saveAnswer(input: { id?: ID; question: string; answer: string }): Promise<AnswerEntry> {
+    const me = await requirePerm('message');
+    const question = input.question.trim(); const answer = input.answer.trim();
+    const fields: Record<string, string> = {};
+    if (question.length < 6) fields.question = 'Write the question the way a student might ask it.';
+    if (answer.length < 6) fields.answer = 'Write the answer.';
+    if (Object.keys(fields).length) throw new AppError('validation', 'Check the highlighted fields.', fields);
+    return aupdate('answers', (l) => {
+      const i = input.id ? l.findIndex((a) => a.id === input.id) : -1;
+      const rec: AnswerEntry = i >= 0 ? { ...l[i], question, answer, topic: topicOf(question), updatedAt: nowIso() }
+        : { id: newId(), question, answer, topic: topicOf(question), uses: 0, dismissals: 0, askedCount: 1, createdBy: me.id, createdAt: nowIso(), updatedAt: nowIso() };
+      if (i >= 0) l[i] = rec; else l.push(rec);
+      return { next: l, result: rec };
+    });
+  },
+  async deleteAnswer(id: ID): Promise<void> {
+    await requirePerm('message');
+    await aupdate('answers', (l) => ({ next: l.filter((a) => a.id !== id), result: undefined }));
+  },
+  /** Copies the website FAQs into the library so suggestions work from day one. */
+  async importFaqs(): Promise<number> {
+    const me = await requirePerm('message');
+    const site = await aread('site');
+    const existing = await aread('answers');
+    const fresh = (site?.faqs ?? []).filter((f) => f.q.trim() && f.a.trim() && !existing.some((e) => similarity(e.question, f.q) > 0.8));
+    if (!fresh.length) return 0;
+    await aupdate('answers', (l) => ({ next: [...l, ...fresh.map((f) => ({ id: newId(), question: f.q.trim(), answer: f.a.trim(), topic: topicOf(f.q), uses: 0, dismissals: 0, askedCount: 0, createdBy: me.id, createdAt: nowIso(), updatedAt: nowIso() }))], result: undefined }));
+    return fresh.length;
+  },
+  /**
+   * Finds the student's latest message still waiting for a staff reply in a chat,
+   * and ranks library answers for it. Nothing is sent: staff choose.
+   */
+  async suggest(channel: string) {
+    await requirePerm('message');
+    const [msgs, people, answers] = await Promise.all([aread('chat'), aread('people'), aread('answers')]);
+    const list = msgs.filter((m) => m.channel === channel && !m.hidden).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const lastStaff = [...list].reverse().find((m) => isStaff(people.find((p) => p.id === m.authorId)?.role));
+    const waiting = list.filter((m) => (!lastStaff || m.createdAt > lastStaff.createdAt) && !isStaff(people.find((p) => p.id === m.authorId)?.role));
+    const question = waiting.map((m) => m.body).join('\n').trim();
+    // Rank everything that is waiting; the score threshold keeps "thank you" from matching anything.
+    if (!question) return { question: null, matches: [] };
+    const matches = rank(question, answers).map((m) => ({ id: m.entry.id, question: m.entry.question, answer: m.entry.answer, confidence: m.confidence, uses: m.entry.uses }));
+    return { question, matches };
+  },
+  /** Feedback from staff that teaches the ranking. */
+  async rateSuggestion(id: ID, outcome: 'used' | 'dismissed'): Promise<void> {
+    await requirePerm('message');
+    await aupdate('answers', (l) => ({ next: l.map((a) => (a.id === id ? { ...a, uses: a.uses + (outcome === 'used' ? 1 : 0), askedCount: a.askedCount + (outcome === 'used' ? 1 : 0), dismissals: a.dismissals + (outcome === 'dismissed' ? 1 : 0) } : a)), result: undefined }));
+  },
+  /** Saves a staff reply to a student question into the library (or counts it on a near-identical entry). */
+  async learnAnswer(question: string, answer: string): Promise<'added' | 'counted' | 'skipped'> {
+    const me = await requirePerm('message');
+    if (!looksLikeQuestion(question) || answer.trim().length < 20) return 'skipped';
+    const existing = await aread('answers');
+    const twin = existing.find((e) => similarity(e.question, question) >= 0.75);
+    if (twin) { await aupdate('answers', (l) => ({ next: l.map((a) => (a.id === twin.id ? { ...a, askedCount: a.askedCount + 1 } : a)), result: undefined })); return 'counted'; }
+    await aupdate('answers', (l) => ({ next: [...l, { id: newId(), question: question.trim().slice(0, 600), answer: answer.trim().slice(0, 4000), topic: topicOf(question), uses: 0, dismissals: 0, askedCount: 1, createdBy: me.id, createdAt: nowIso(), updatedAt: nowIso() }], result: undefined }));
+    return 'added';
+  },
+
+  // ---- live sessions
+  async sessions(cohortId: ID): Promise<LiveSession[]> {
+    await requirePerm('desk');
+    return (await aread('sessions')).filter((x) => x.cohortId === cohortId).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  },
+  async saveSession(input: { id?: ID; cohortId: ID; title: string; description: string; startsAt: string; durationMin: number; joinUrl: string; recordingUrl?: string | null }): Promise<LiveSession> {
+    const me = await requirePerm('announce');
+    const fields: Record<string, string> = {};
+    if (input.title.trim().length < 3) fields.title = 'Give the session a title.';
+    if (!input.startsAt || Number.isNaN(new Date(input.startsAt).getTime())) fields.startsAt = 'Choose a date and time.';
+    if (!/^https:\/\/\S+$/i.test(input.joinUrl.trim())) fields.joinUrl = 'Paste the full meeting link, starting with https://';
+    if (input.recordingUrl && !/^https:\/\/\S+$/i.test(input.recordingUrl.trim())) fields.recordingUrl = 'Paste the full recording link, starting with https://';
+    if (Object.keys(fields).length) throw new AppError('validation', 'Check the highlighted fields.', fields);
+    const isNew = !input.id;
+    const saved = await aupdate('sessions', (l) => {
+      const i = input.id ? l.findIndex((x) => x.id === input.id) : -1;
+      const rec: LiveSession = { id: i >= 0 ? l[i].id : newId(), cohortId: input.cohortId, title: input.title.trim(), description: input.description.trim(), startsAt: new Date(input.startsAt).toISOString(), durationMin: Math.min(480, Math.max(15, Math.round(input.durationMin) || 60)), joinUrl: input.joinUrl.trim(), recordingUrl: input.recordingUrl?.trim() || null, createdBy: i >= 0 ? l[i].createdBy : me.id, createdAt: i >= 0 ? l[i].createdAt : nowIso() };
+      if (i >= 0) l[i] = rec; else l.push(rec);
+      return { next: l, result: rec };
+    });
+    const students = (await aread('enrolments')).filter((e) => e.cohortId === input.cohortId && e.status === 'active').map((e) => e.studentId);
+    if (isNew) await notifyPeople(students, 'announcement', `Live session: ${saved.title}`, formatWhen(saved.startsAt), '/learn/live');
+    else if (input.recordingUrl) await notifyPeople(students, 'announcement', `Recording ready: ${saved.title}`, 'Watch it any time.', '/learn/live');
+    await audit(me.id, isNew ? 'scheduled live session' : 'updated live session', saved.title);
+    return saved;
+  },
+  async deleteSession(id: ID): Promise<void> {
+    const me = await requirePerm('announce');
+    await aupdate('sessions', (l) => ({ next: l.filter((x) => x.id !== id), result: undefined }));
+    await audit(me.id, 'cancelled live session', id);
+  },
+
+  // ---- cohort report: what worked, what didn't, what students struggled with
+  async report(cohortId: ID) {
+    await requirePerm('desk');
+    const [cohorts, enrols, people, weeks, lessons, progress, assignments, subs, groups, msgs, threads, replies, answers, sessions, notes] = await Promise.all([
+      aread('cohorts'), aread('enrolments'), aread('people'), aread('weeks'), aread('lessons'), aread('progress'), aread('assignments'), aread('submissions'),
+      aread('groups'), aread('chat'), aread('threads'), aread('replies'), aread('answers'), aread('sessions'), aread('notes'),
+    ]);
+    const cohort = cohorts.find((c) => c.id === cohortId);
+    if (!cohort) throw new AppError('not_found', 'That cohort doesn’t exist.');
+    const studentIds = enrols.filter((e) => e.cohortId === cohortId && e.status === 'active').map((e) => e.studentId);
+    const students = studentIds.map((id) => people.find((p) => p.id === id)).filter((p): p is Person => !!p);
+    const n = students.length;
+    const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
+    const staffIds = new Set(people.filter((p) => isStaff(p.role)).map((p) => p.id));
+
+    // Lessons, week by week: where do people drop off?
+    const cohortWeeks = weeks.filter((w) => w.cohortId === cohortId && !w.hidden).sort((a, b) => a.index - b.index);
+    const now = new Date();
+    const weekly = cohortWeeks.filter((w) => weekReleaseAt(cohort, w) <= now).map((w) => {
+      const ls = lessons.filter((l) => l.weekId === w.id && l.status === 'published' && !l.hidden);
+      const finished = students.filter((p) => ls.length && ls.every((l) => isLessonComplete(progress.find((x) => x.studentId === p.id && x.lessonId === l.id), l))).length;
+      return { index: w.index, title: w.title, lessons: ls.length, finishedPct: pct(finished, n), current: w.index === currentWeekIndex(cohort) };
+    });
+    // The current week is still in progress, so it can't count as a drop.
+    const dropOff = weekly.find((w, i) => i > 0 && !w.current && weekly[i - 1].finishedPct - w.finishedPct >= 20) ?? null;
+
+    // Lessons that held attention or lost it.
+    const cohortLessons = lessons.filter((l) => l.cohortId === cohortId && l.status === 'published' && !l.hidden);
+    const lessonStats = cohortLessons.map((l) => {
+      const opened = progress.filter((x) => x.lessonId === l.id && studentIds.includes(x.studentId));
+      const done = opened.filter((x) => isLessonComplete(x, l)).length;
+      const marks = notes.filter((x) => x.lessonId === l.id && studentIds.includes(x.studentId)).reduce((a, x) => a + x.bookmarks.length + (x.text.trim() ? 1 : 0), 0);
+      return { id: l.id, title: l.title, opened: opened.length, completedPct: pct(done, opened.length || 0), engagement: marks };
+    }).filter((x) => x.opened > 0);
+    const leastFinished = [...lessonStats].filter((x) => x.completedPct < 80).sort((a, b) => a.completedPct - b.completedPct).slice(0, 3);
+    const mostEngaging = [...lessonStats].sort((a, b) => b.engagement - a.engagement).filter((x) => x.engagement > 0).slice(0, 3);
+
+    // Assignments: on time, late, missing.
+    const asg = assignments.filter((a) => a.cohortId === cohortId).sort((a, b) => a.dueAt.localeCompare(b.dueAt)).map((a) => {
+      let onTime = 0; let late = 0; let missing = 0;
+      for (const p of students) {
+        const first = submissionsFor(p.id, subs, groups).filter((s) => s.assignmentId === a.id).sort((x, y) => x.submittedAt.localeCompare(y.submittedAt))[0];
+        if (!first) { if (new Date(a.dueAt) < now) missing++; } else if (first.submittedAt <= a.dueAt) onTime++; else late++;
+      }
+      return { title: a.title, due: a.dueAt, notDueYet: new Date(a.dueAt) > now && onTime + late === 0, onTimePct: pct(onTime, n), latePct: pct(late, n), missingPct: pct(missing, n), groupWork: !!a.groupWork };
+    });
+
+    // Questions: what students asked about, and how fast they heard back.
+    const cohortChannel = (ch: string) => ch.split(':')[1] === cohortId;
+    const studentMsgs = msgs.filter((m) => cohortChannel(m.channel) && !m.hidden && studentIds.includes(m.authorId));
+    const asked = [
+      // Questions, and complaints that clearly belong to a topic ("keeps buffering, too much data").
+      ...studentMsgs.filter((m) => looksLikeQuestion(m.body) || topicOf(m.body) !== OTHER_TOPIC.key).map((m) => ({ by: m.authorId, text: m.body, at: m.createdAt })),
+      ...threads.filter((t) => t.cohortId === cohortId && studentIds.includes(t.authorId)).map((t) => ({ by: t.authorId, text: `${t.title}. ${t.body}`, at: t.createdAt })),
+    ];
+    // A topic is only a proven pattern when several different students raised it.
+    const recurringAt = Math.max(3, Math.ceil(n * 0.2));
+    const byTopic = new Map<string, { people: Set<string>; count: number; examples: string[] }>();
+    for (const q of asked) {
+      const t = topicOf(q.text);
+      const e = byTopic.get(t) ?? { people: new Set(), count: 0, examples: [] };
+      e.people.add(q.by); e.count++; if (e.examples.length < 3) e.examples.push(q.text.slice(0, 140));
+      byTopic.set(t, e);
+    }
+    const topics = [...byTopic.entries()].map(([key, v]) => ({
+      key, label: key === OTHER_TOPIC.key ? OTHER_TOPIC.label : topicLabel(key), students: v.people.size, questions: v.count, examples: v.examples,
+      status: v.people.size >= recurringAt ? 'recurring' as const : v.people.size >= 2 ? 'watch' as const : 'one-off' as const,
+    })).sort((a, b) => b.students - a.students || b.questions - a.questions);
+
+    // Response time in private messages and group chats.
+    const waits: number[] = []; let unanswered = 0;
+    for (const ch of new Set(msgs.filter((m) => cohortChannel(m.channel) && !m.channel.startsWith('class')).map((m) => m.channel))) {
+      const list = msgs.filter((m) => m.channel === ch && !m.hidden).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      let waitingSince: string | null = null;
+      for (const m of list) {
+        if (staffIds.has(m.authorId)) { if (waitingSince) { waits.push((new Date(m.createdAt).getTime() - new Date(waitingSince).getTime()) / 3_600_000); waitingSince = null; } }
+        else if (!waitingSince) waitingSince = m.createdAt;
+      }
+      if (waitingSince) unanswered++;
+    }
+    waits.sort((a, b) => a - b);
+    const medianHours = waits.length ? Math.round(waits[Math.floor(waits.length / 2)] * 10) / 10 : null;
+    const cohortThreads = threads.filter((t) => t.cohortId === cohortId && !t.hidden);
+    const threadsWithStaff = cohortThreads.filter((t) => replies.some((r) => r.threadId === t.id && staffIds.has(r.authorId))).length;
+
+    // Access: how students take the course in.
+    const access = {
+      dataSaverPct: pct(students.filter((p) => p.preferences.dataSaver).length, n),
+      reducedMotionPct: pct(students.filter((p) => p.preferences.reducedMotion).length, n),
+      onboardedPct: pct(students.filter((p) => p.onboardedAt).length, n),
+      inactive7dPct: pct(students.filter((p) => { const last = progress.filter((x) => x.studentId === p.id).map((x) => x.lastOpenedAt).sort().reverse()[0]; return !last || now.getTime() - new Date(last).getTime() > 7 * 86_400_000; }).length, n),
+    };
+
+    const cohortSessions = sessions.filter((x) => x.cohortId === cohortId);
+    return {
+      cohort, students: n, generatedAt: nowIso(), recurringAt,
+      weekly, dropOff, leastFinished, mostEngaging, assignments: asg,
+      questions: { total: asked.length, topics, medianHours, within24hPct: pct(waits.filter((h) => h <= 24).length, waits.length), unanswered, threads: cohortThreads.length, threadsAnsweredPct: pct(threadsWithStaff, cohortThreads.length) },
+      library: { entries: answers.length, used: answers.reduce((a, x) => a + x.uses, 0), dismissed: answers.reduce((a, x) => a + x.dismissals, 0), retired: answers.filter((x) => x.dismissals >= 3 && x.dismissals > x.uses * 2).length },
+      access,
+      live: { held: cohortSessions.filter((x) => new Date(x.startsAt) < now).length, upcoming: cohortSessions.filter((x) => new Date(x.startsAt) >= now).length, withRecording: cohortSessions.filter((x) => x.recordingUrl).length },
+    };
   },
 };
